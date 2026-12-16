@@ -544,7 +544,8 @@ SLASH_FOREVERAUTOROLL2 = "/autoroll"
 local function ItemCommand(msg)
     -- Take the item from a shift-clicked link, a bare item ID, or "item:1234".
     local id = tonumber(msg:match("item:(%d+)")) or tonumber(msg:match("^%S+%s+(%d+)"))
-    local link = msg:match("|c%x+|Hitem:.-|h%[.-%]|h|r")
+    -- Colour code is |cffRRGGBB on old clients, |cnIQ4: (quality colour) on this one.
+    local link = msg:match("|c[^|]+|Hitem:.-|h%[.-%]|h|r") or msg:match("|Hitem:.-|h%[.-%]|h")
     if not id then
         Print("Usage: /far item <shift-click an item, or an item ID>")
         return
@@ -577,7 +578,7 @@ local function ItemCommand(msg)
     if not FLB then
         Print("Forever Leveling BiS gain: API not detected.")
     else
-        local ok, gain, loading = pcall(FLB.GetGain, link or ("item:" .. id))
+        local ok, gain, loading = pcall(FLB.GetGain, link or id)   -- FLB takes a link or a numeric ID
         if not ok then Print("Forever Leveling BiS error: " .. tostring(gain))
         elseif loading then Print("Forever Leveling BiS gain: still loading, try again.")
         else Print("Forever Leveling BiS gain: " .. (gain ~= nil and string.format("%+.2f", gain) or "none (not usable)")) end

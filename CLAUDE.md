@@ -10,6 +10,10 @@ Files: `ForeverAutoRoll.toc` (load order: MaterialsData, ForeverAutoRoll, Profes
 - FLB API (`ForeverLevelingBiS_API`, v7): `GetGain(link)` returns gain, loading. `UPGRADE_GAIN = 0.05` is the upgrade line. gain 0 = already worn, nil = unusable.
 - Skill line IDs: Alchemy 171, Blacksmithing 164, Enchanting 333, Engineering 202, Leatherworking 165, Tailoring 197, Cooking 185, First Aid 129, Mining 186, Poisons 40. Settings (`matProfs`, `learned`) are keyed by these IDs, not names.
 - Settings are account-wide or per character (`root.account`, `root.chars`, `root.useChar`).
+- No Blizzard UI source is exported locally (`Interface/` holds only `AddOns`). Best local references for what works on this client: `ProfessionsForever`, `UsedIn` (trade skills, Settings panel), `EllesmereUIQoL` (loot rolls), and FLB's own `ForeverLevelingBiS/API.md`.
+- The client is a modern engine build: `GameEvent.UnregisterInternalEvent` exists, item/quality colours can be `|cnIQ4:` instead of `|cffRRGGBB` (don't pattern-match `|c%x+`). `GetLootRollItemInfo` returns 13 values (canTransmog 13th). EllesmereUI notes Disenchant/Transmog rolls have no button on Forever.
+- EllesmereUIQoL (installed) can replace Blizzard's loot-roll frames and the `CONFIRM_LOOT_ROLL` popup with its own; then `StaticPopup_Hide("CONFIRM_LOOT_ROLL")` does nothing, and its own BoP popup may still appear after we confirm.
+- FLB `GetGain` takes a link or a numeric item ID (not an `"item:123"` string).
 - Slash handler is wrapped in xpcall so errors print to chat; `/far debug` shows client support.
 
 ## Licensing
@@ -17,7 +21,9 @@ Files: `ForeverAutoRoll.toc` (load order: MaterialsData, ForeverAutoRoll, Profes
 - `MaterialsData.lua` derives from UsedIn / SkillUp Forever (GPL-3.0), so this addon is GPL-3.0. Keep LICENSE and CREDITS.md. Regenerate with `python3 -I tools/gen_materials.py <path to UsedIn/Data.lua>`.
 
 ## Testing
-Nothing has been run in the real game yet; only a mock-WoW harness (Python + `lupa`) was used. Real testing is in-game: `/reload`, then `/far debug`, `/far scan` with a profession window open, `/far item <link>`, `/far dry on`. When something fails, copy the chat error text.
+Offline tests: `tools/test/` (fake WoW API in `mock_wow.lua`, tests in `tests.lua`, Lua 5.1 via Python `lupa`). Run from the addon folder: `py -I tools/test/run_tests.py` (in Git Bash `py` may not be on PATH: use the full path to `python.exe`, e.g. under `%LOCALAPPDATA%\Programs\Python\`). Run them after every change; add a test for every bug fixed. The mock copies WoW quirks (xpcall passes extra args, `|cnIQ` links), but it proves logic only, not real-client behaviour. Don't write Lua files from Windows PowerShell 5.1 (`Set-Content -Encoding utf8` adds a BOM, which breaks loading).
+
+Nothing has been run in the real game yet. Real testing is in-game: `/reload`, then `/far debug`, `/far scan` with a profession window open, `/far item <link>`, `/far dry on`. When something fails, copy the chat error text.
 
 ## Open items
 - Verify `/far scan` and `/far item` in the real client (reported broken in v1.2).
