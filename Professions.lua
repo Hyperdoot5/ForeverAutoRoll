@@ -140,6 +140,13 @@ function ns.ScanOpenWindows()
     end
     if not prof then
         ns.Print("nothing scanned: " .. tostring(a) .. ". Open a profession window (Alchemy, Tailoring...) and try again.")
+        -- Linked Inn mutes profession events while it reads other players' links in the background,
+        -- and closes a profession you open meanwhile ("Please open your profession again").
+        local isLoaded = C_AddOns and C_AddOns.IsAddOnLoaded
+        if isLoaded and isLoaded("LinkedInn") then
+            ns.Print("Linked Inn can close your profession window while it reads others' professions. "
+                .. "If it asked you to open your profession again, do that, then /far scan.")
+        end
         return
     end
     ns.Print(string.format("scanned %s: %d recipes, %d new reagent%s (the built-in list has %d).",

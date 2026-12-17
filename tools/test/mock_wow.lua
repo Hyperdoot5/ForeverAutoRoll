@@ -145,7 +145,11 @@ function M.Reset()
     UnitName = function() return "Tester" end
     GetRealmName = function() return "Realm" end
     C_Timer = { After = function(sec, fn) M.timers[#M.timers + 1] = { at = M.now + sec, fn = fn } end }
-    C_AddOns = { GetAddOnMetadata = function(_, field) if field == "Version" then return "test" end end }
+    M.otherAddons = {}      -- name -> true for other loaded addons
+    C_AddOns = {
+        GetAddOnMetadata = function(_, field) if field == "Version" then return "test" end end,
+        IsAddOnLoaded = function(name) return M.otherAddons[name] == true, M.otherAddons[name] == true end,
+    }
     GetAddOnMetadata = nil                -- removed on modern clients
     GetItemInfoInstant = nil              -- C_Item's is used
     Enum = { CraftingReagentType = { Basic = 0, Modifying = 1, Finishing = 2 } }

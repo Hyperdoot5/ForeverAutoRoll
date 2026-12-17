@@ -13,6 +13,7 @@ Files: `ForeverAutoRoll.toc` (load order: MaterialsData, ForeverAutoRoll, Profes
 - No Blizzard UI source is exported locally (`Interface/` holds only `AddOns`). Best local references for what works on this client: `ProfessionsForever`, `UsedIn` (trade skills, Settings panel), `EllesmereUIQoL` (loot rolls), and FLB's own `ForeverLevelingBiS/API.md`.
 - The client is a modern engine build: `GameEvent.UnregisterInternalEvent` exists, item/quality colours can be `|cnIQ4:` instead of `|cffRRGGBB` (don't pattern-match `|c%x+`). `GetLootRollItemInfo` returns 13 values (canTransmog 13th). EllesmereUI notes Disenchant/Transmog rolls have no button on Forever.
 - EllesmereUIQoL (installed) can replace Blizzard's loot-roll frames and the `CONFIRM_LOOT_ROLL` popup with its own; then `StaticPopup_Hide("CONFIRM_LOOT_ROLL")` does nothing, and its own BoP popup may still appear after we confirm.
+- Linked Inn (installed) unregisters every other frame's `TRADE_SKILL_*` events at login and during its background reads of others' profession links (`Reader.lua` Silence/Unsilence), and `CloseTradeSkill()`s a profession opened while muted ("Please open your profession again"). Then `GetBaseProfessionInfo().professionID` is 0 and our scan correctly finds nothing; our auto-scan can miss events while muted. Its "Read links automatically" setting turns this off.
 - FLB `GetGain` takes a link or a numeric item ID (not an `"item:123"` string).
 - Slash handler is wrapped in xpcall so errors print to chat; `/far debug` shows client support.
 
@@ -23,8 +24,8 @@ Files: `ForeverAutoRoll.toc` (load order: MaterialsData, ForeverAutoRoll, Profes
 ## Testing
 Offline tests: `tools/test/` (fake WoW API in `mock_wow.lua`, tests in `tests.lua`, Lua 5.1 via Python `lupa`). Run from the addon folder: `py -I tools/test/run_tests.py` (in Git Bash `py` may not be on PATH: use the full path to `python.exe`, e.g. under `%LOCALAPPDATA%\Programs\Python\`). Run them after every change; add a test for every bug fixed. The mock copies WoW quirks (xpcall passes extra args, `|cnIQ` links), but it proves logic only, not real-client behaviour. Don't write Lua files from Windows PowerShell 5.1 (`Set-Content -Encoding utf8` adds a BOM, which breaks loading).
 
-Nothing has been run in the real game yet. Real testing is in-game: `/reload`, then `/far debug`, `/far scan` with a profession window open, `/far item <link>`, `/far dry on`. When something fails, copy the chat error text.
+Real testing is in-game: `/reload`, then `/far debug`, `/far scan` with a profession window open, `/far item <link>`, `/far dry on`. When something fails, copy the chat error text.
 
 ## Open items
-- Verify `/far scan` and `/far item` in the real client (reported broken in v1.2).
+- `/far scan` and `/far item` verified working in the real client (2026-12-17); a scan right after Linked Inn closes the window reports no profession, which is correct.
 - Settings panel layout is untested visually (canvas panels with UIDropDownMenu).
