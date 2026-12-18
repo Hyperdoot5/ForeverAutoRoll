@@ -7,8 +7,10 @@
     1. Bag, or other non-gear (recipes, mounts...)  -> their own actions (default: leave it to you)
     2. Crafting material you chose to handle        -> materials action; other materials -> "other"
     3. Gear, gain at or above the upgrade line      -> "upgrade" action (default Need)
-    4. Any other gear                               -> "other" action   (default Greed)
+    4. Gear that will be an upgrade at a higher level -> "later" action (default: leave it to you)
+       Any other gear                               -> "other" action   (default Greed)
     5. Item data never loaded in time               -> "unknown" action (default Greed)
+  An item on your always/never list skips all of this, quality range included.
   The roll is made after a delay (default 10 s), unless you roll yourself first.
 
   Settings can be account-wide or per character (see /far profile).
@@ -96,6 +98,8 @@ local DEFAULTS = {
     verbose = true,
     dryRun = false,           -- print what would happen, don't roll
 
+    laterAction = "ignore",   -- upgrades you can't wear yet: need | greed | pass | ignore
+    itemRules = {},           -- item ID -> need | greed | pass | ignore; beats every other rule
     rollDelay = 10,           -- seconds to wait before rolling, so you can roll first (0 = at once)
     bagAction = "ignore",     -- need | greed | pass | ignore
     nonGearAction = "ignore", -- recipes, mounts, quest items...: need | greed | pass | ignore
@@ -267,7 +271,9 @@ function ns.CopyAccountToChar()
 end
 
 function ns.ResetActive()
-    for k, v in pairs(DEFAULTS) do db[k] = DeepCopy(v) end
+    for k, v in pairs(DEFAULTS) do
+        if k ~= "itemRules" then db[k] = DeepCopy(v) end   -- the list is the player's own work
+    end
 end
 
 -- Reagents seen in the player's own profession windows that the built-in list lacks:
@@ -383,6 +389,35 @@ local function Resolve(action, canNeed, canGreed, canDE)
     return ROLL.pass
 end
 
+-- The always/never list. SetItemRule(id, nil) removes an item.
+local function ItemID(item)
+    return type(item) == "string" and tonumber(item:match("item:(%d+)")) or nil
+end
+ns.ItemID = ItemID
+local function ItemRule(link)
+    local id = ItemID(link)
+    return id and db.itemRules[id]
+end
+function ns.SetItemRule(id, action)
+    if action and not (GetInstant and GetInstant(id)) then
+        Print("item " .. id .. ": the game has no data for it (wrong ID?).")
+        return false
+    end
+    db.itemRules[id] = action
+    if ns.RefreshOptions then ns.RefreshOptions() end
+    return true
+end
+
+-- Coloured name and icon of an item ID. Names load from the server: until then this
+-- returns a placeholder, and GET_ITEM_INFO_RECEIVED refreshes the list.
+function ns.ItemDisplay(id)
+    local icon = GetInstant and select(5, GetInstant(id))
+    local name, link = C_Item.GetItemInfo(id)
+    if name then return link or name, icon, name end
+    if C_Item.RequestLoadItemDataByID then C_Item.RequestLoadItemDataByID(id) end
+    return "item " .. id, icon, nil
+end
+
 local function Describe(p)
     return p.link or p.name or "item"
 end
@@ -420,6 +455,9 @@ local function Decide(p, expired)
         return false
     end
 
+    local rule = ItemRule(p.link)
+    if rule then return act(rule, "your item list") end
+
     -- 1/2. Not gear: needs no Forever Leveling BiS data (it only scores gear)
     local kind, label = ItemKind(p.link)
     if kind == "bag" then return act(db.bagAction, "bag") end
@@ -438,7 +476,17 @@ local function Decide(p, expired)
         if expired then return act(db.unknownAction, "item data never loaded") end
         return false
     end
-    if gain == nil then return act(db.otherAction, "not usable for your spec") end
+    if gain == nil then
+        -- Not wearable now. FLB can tell (since API v4) if it's an upgrade at a higher level.
+        if (FLB.version or 1) >= 4 then
+            local later, laterLoading = FLB.GetGain(p.link, nil, { later = true })
+            if laterLoading and not expired then return false end
+            if later and later > 0 and later >= ns.GetThreshold() then
+                return act(db.laterAction, string.format("upgrade at a higher level, +%.2f", later))
+            end
+        end
+        return act(db.otherAction, "not usable for your spec")
+    end
     if gain > 0 and gain >= ns.GetThreshold() then
         return act(db.upgradeAction, string.format("upgrade, +%.2f", gain))
     end
@@ -450,6 +498,10 @@ local function Process(rollID, p)
     local now = GetTime()
     if p.announced and now < p.rollAt then return end
     p.link = p.link or GetLootRollItemLink(rollID)   -- can be nil for a moment after the roll starts
+    if p.listedOnly and (p.link or now >= p.deadline) then
+        if not ItemRule(p.link) then pending[rollID] = nil return end
+        p.listedOnly = nil
+    end
 
     local decided, rollType, why = Decide(p, now >= p.deadline)
     if not decided then return end
@@ -483,11 +535,14 @@ local function OnStartLootRoll(rollID, rollTime)
 
     local _, name, _, quality, _, canNeed, canGreed, canDE = GetLootRollItemInfo(rollID)
     quality = quality or 0
-    if quality < db.minQuality or quality > db.maxQuality then return end
-
     local link = GetLootRollItemLink(rollID)
+    local rule = ItemRule(link)
+    -- Outside the quality range only listed items are handled. Without a link yet, wait and see.
+    local listedOnly = not rule and (quality < db.minQuality or quality > db.maxQuality)
+    if listedOnly and (link or next(db.itemRules) == nil) then return end
+
     local kind = ItemKind(link)
-    if not GetFLB() and (kind == "gear" or kind == nil) then
+    if not GetFLB() and not rule and not listedOnly and (kind == "gear" or kind == nil) then
         if not warnedNoAPI then
             warnedNoAPI = true
             Print("Forever Leveling BiS (API v2+) not found, so I'm leaving gear rolls to you.")
@@ -506,6 +561,7 @@ local function OnStartLootRoll(rollID, rollTime)
         name = name,
         canNeed = canNeed, canGreed = canGreed, canDE = canDE,
         deadline = deadline,
+        listedOnly = listedOnly,
         rollAt = math.min(now + db.rollDelay, deadline),
     }
     pending[rollID] = p
@@ -556,6 +612,7 @@ FAR:SetScript("OnEvent", function(_, event, ...)
         OnConfirmRoll(...)
     elseif event == "GET_ITEM_INFO_RECEIVED" then
         ProcessAll()
+        if db and db.itemRules[...] and ns.RefreshItemList then ns.RefreshItemList() end
     end
 end)
 
@@ -594,7 +651,8 @@ end
 
 local function Status()
     Print(string.format("%s | settings: %s", db.enabled and "|cff00ff00ON|r" or "|cffff0000OFF|r", ns.GetProfileLabel()))
-    Print(string.format("upgrade: %s | other: %s | unknown: %s", db.upgradeAction, db.otherAction, db.unknownAction))
+    Print(string.format("upgrade: %s | later upgrade: %s | other: %s | unknown: %s",
+        db.upgradeAction, db.laterAction, db.otherAction, db.unknownAction))
     Print(string.format("quality %s to %s | upgrade at gain >= %s | confirm bind: %s | verbose: %s | dry run: %s",
         QUALITY_NAME[db.minQuality] or db.minQuality, QUALITY_NAME[db.maxQuality] or db.maxQuality,
         ns.GetThreshold(), tostring(db.confirmBind), tostring(db.verbose), tostring(db.dryRun)))
@@ -610,6 +668,11 @@ local function Help()
     print("  /far profile character|account  use per-character or account-wide settings")
     print("  /far upgrade need|greed        what to do with upgrades")
     print("  /far other greed|disenchant|pass|ignore   what to do with non-upgrades")
+    print("  /far later need|greed|pass|ignore         upgrades you can't wear until a higher level")
+    print("  /far always need|greed|pass|ignore <link or ID>   always do this for one item")
+    print("  /far never <link or ID>        always pass on an item")
+    print("  /far forget <link or ID>       take an item off the list")
+    print("  /far list                      show the list")
     print("  /far unknown greed|pass|ignore  if item data won't load in time")
     print("  /far delay <0-30>              seconds to wait before rolling, so you can roll first")
     print("  /far bags need|greed|pass|ignore       bags and quivers")
@@ -653,6 +716,7 @@ local function ItemCommand(msg)
     Print(string.format("%s: %s (%s) / %s (%s)", label, tostring(itemType), tostring(classID), tostring(subType), tostring(subClassID)))
     Print("handled as: " .. ((kind == "gear" and "gear (judged by BiS)") or (kind == "bag" and "bag")
         or (kind == "material" and "crafting material (" .. matLabel .. ")") or "other non-gear"))
+    if db.itemRules[id] then Print("on your list: " .. db.itemRules[id] .. " (beats every other rule)") end
     local active = ns.ActiveProfessions()
     local mine = {}
     for prof in pairs(ns.ProfessionNames or {}) do
@@ -672,6 +736,30 @@ local function ItemCommand(msg)
         elseif loading then Print("Forever Leveling BiS gain: still loading, try again.")
         else Print("Forever Leveling BiS gain: " .. (gain ~= nil and string.format("%+.2f", gain) or "none (not usable)")) end
     end
+end
+
+-- /far always <action> <item>, /far never <item>, /far forget <item>
+local function RuleCommand(cmd, action, msg)
+    local id = ItemID(msg) or tonumber(msg:match("%s(%d+)%s*$"))
+    if cmd == "never" then action = "pass" end
+    local valid = cmd == "forget" or action == "need" or action == "greed" or action == "pass" or action == "ignore"
+    if not (id and valid) then
+        Print("Usage: /far always need|greed|pass|ignore <item>, /far never <item>, /far forget <item>  (shift-click an item, or its ID)")
+        return
+    end
+    if cmd == "forget" then action = nil end
+    if ns.SetItemRule(id, action) then
+        Print((ns.ItemDisplay(id)) .. (action and (": always " .. action) or ": off the list"))
+    end
+end
+
+local function ListCommand()
+    local n = 0
+    for id, action in pairs(db.itemRules) do
+        n = n + 1
+        Print((ns.ItemDisplay(id)) .. ": " .. action)
+    end
+    if n == 0 then Print("your always/never list is empty.") end
 end
 
 local function Debug()
@@ -753,6 +841,12 @@ local function HandleSlash(msg)
         pick("bagAction", { need = true, greed = true, pass = true, ignore = true })
     elseif cmd == "nongear" then
         pick("nonGearAction", { need = true, greed = true, pass = true, ignore = true })
+    elseif cmd == "later" then
+        pick("laterAction", { need = true, greed = true, pass = true, ignore = true })
+    elseif cmd == "always" or cmd == "never" or cmd == "forget" then
+        RuleCommand(cmd, a, msg)
+    elseif cmd == "list" then
+        ListCommand()
     elseif cmd == "delay" then
         local n = tonumber(a)
         if n and n >= 0 and n <= MAX_DELAY then

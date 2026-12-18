@@ -45,6 +45,7 @@ function Widget.Disable(self) self._enabled = false end
 function Widget.IsEnabled(self) return self._enabled end
 function Widget.Show(self) self._shown = true; local f = self._scripts.OnShow; if f then f(self) end end
 function Widget.Hide(self) self._shown = false end
+function Widget.IsVisible(self) return self._shown end
 function Widget.IsShown(self) return self._shown end
 function Widget.GetName(self) return self._name end
 function Widget.CreateFontString(self, name) return M.NewWidget("FontString", name) end
@@ -122,6 +123,8 @@ function M.Reset()
     M.confirmed = {}        -- list of { rollID, rollType }
     M.items = {}            -- itemID -> { classID, subClassID, type, subType }
     M.gains = {}            -- itemID -> { gain, loading }
+    M.laterGains = {}       -- itemID -> { gain, loading } for GetGain with opts.later
+    M.requested = {}        -- item IDs asked of the server
     M.gainCalls = {}        -- args GetGain was called with
     M.openedCategory = nil
     M.unknownEvents = {}
@@ -176,6 +179,14 @@ function M.Reset()
             if not d then return nil end
             return id, d.type or "Type", d.subType or "SubType", "", 134400, d.classID, d.subClassID
         end,
+        -- nil until the item is loaded (d.name set), as in the game
+        GetItemInfo = function(item)
+            local id = ItemID(item)
+            local d = id and M.items[id]
+            if not (d and d.name) then return nil end
+            return d.name, M.Link(id, d.name, { quality = d.quality }), d.quality or 2
+        end,
+        RequestLoadItemDataByID = function(id) M.requested[id] = true end,
     }
 
     -- Loot
@@ -187,10 +198,16 @@ function M.Reset()
     end
     GetLootRollItemLink = function(rollID) local r = M.rolls[rollID]; return r and r.link end
     RollOnLoot = function(rollID, rollType) M.rolled[#M.rolled + 1] = { rollID, rollType } end
-    hooksecurefunc = function(name, fn)   -- runs fn after the original, as the game does
-        local orig = _G[name]
-        _G[name] = function(...) orig(...); fn(...) end
+    hooksecurefunc = function(tbl, name, fn)   -- runs fn after the original, as the game does
+        if type(tbl) ~= "table" then tbl, name, fn = _G, tbl, name end
+        local orig = tbl[name]
+        tbl[name] = function(...) orig(...); fn(...) end
     end
+    M.chatBoxOpen = false
+    ChatFrameUtil = {
+        InsertLink = function() return M.chatBoxOpen end,
+        GetActiveWindow = function() return M.chatBoxOpen and {} or nil end,
+    }
     ConfirmLootRoll = function(rollID, rollType) M.confirmed[#M.confirmed + 1] = { rollID, rollType } end
     StaticPopup_Hide = noop
 
@@ -203,7 +220,7 @@ function M.Reset()
             local id = ItemID(link)
             -- FLB's own rule (API.lua ItemArgs): strings must contain item:<id>, else numbers.
             if type(link) ~= "string" and type(link) ~= "number" then return nil end
-            local g = id and M.gains[id]
+            local g = id and ((opts and opts.later) and M.laterGains or M.gains)[id]
             if not g then return nil end
             return g.gain, g.loading
         end,

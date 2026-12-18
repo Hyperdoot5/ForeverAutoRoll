@@ -2,13 +2,14 @@
   Forever Auto Roll: settings panels
     AddOns > Forever Auto Roll                       (general + per-character switch)
     AddOns > Forever Auto Roll > Bags & Materials
+    AddOns > Forever Auto Roll > Always / Never List
   Every control reads/writes the ACTIVE settings table (account-wide or this
   character's) through ns.GetDB(), so changes apply immediately.
 ]]
 
 local ADDON_NAME, ns = ...
 
-local mainPanel, matPanel
+local mainPanel, matPanel, listPanel
 local controls = {}
 
 ------------------------------------------------------------------------
@@ -77,9 +78,18 @@ local function MakeDropdown(parent, id, text, y, options, get, set)
     return dd
 end
 
+-- For anything that isn't a plain upgrade or non-upgrade
+local ACTIONS = {
+    { value = "need", text = "Need" },
+    { value = "greed", text = "Greed" },
+    { value = "pass", text = "Pass" },
+    { value = "ignore", text = "Leave it to me" },
+}
+
 local function NewPanel(name, parentName)
     local panel = CreateFrame("Frame", nil, UIParent)
     panel.name = name
+    panel:Hide()   -- the settings window shows it when its page is opened
     if parentName then panel.parent = parentName end   -- used by the old Interface Options
     -- Standard hooks for both the new Settings UI and the old Interface Options
     panel.OnRefresh = function() ns.RefreshOptions() end
@@ -144,13 +154,16 @@ local function BuildMain()
         { value = "ignore", text = "Leave it to me" },
     }, function() return db().otherAction end, function(v) db().otherAction = v end)
 
-    MakeDropdown(panel, "unknown", "If item data won't load:", -210, {
+    MakeDropdown(panel, "later", "Upgrades at a higher level:", -210, ACTIONS,
+        function() return db().laterAction end, function(v) db().laterAction = v end)
+
+    MakeDropdown(panel, "unknown", "If item data won't load:", -240, {
         { value = "greed", text = "Greed" },
         { value = "pass", text = "Pass" },
         { value = "ignore", text = "Leave it to me" },
     }, function() return db().unknownAction end, function(v) db().unknownAction = v end)
 
-    MakeDropdown(panel, "delay", "Wait before rolling:", -240, {
+    MakeDropdown(panel, "delay", "Wait before rolling:", -270, {
         { value = 0, text = "Don't wait" },
         { value = 3, text = "3 seconds" },
         { value = 5, text = "5 seconds" },
@@ -160,30 +173,30 @@ local function BuildMain()
         { value = 30, text = "30 seconds" },
     }, function() return db().rollDelay end, function(v) db().rollDelay = v end)
 
-    Label(panel, "Which items", 16, -278, "GameFontNormalLarge")
+    Label(panel, "Which items", 16, -308, "GameFontNormalLarge")
     local qopts = QualityOptions()
 
-    MakeDropdown(panel, "minq", "Lowest quality:", -298, qopts,
+    MakeDropdown(panel, "minq", "Lowest quality:", -328, qopts,
         function() return db().minQuality end,
         function(v)
             db().minQuality = v
             if db().maxQuality < v then db().maxQuality = v end
         end)
 
-    MakeDropdown(panel, "maxq", "Highest quality:", -328, qopts,
+    MakeDropdown(panel, "maxq", "Highest quality:", -358, qopts,
         function() return db().maxQuality end,
         function(v)
             db().maxQuality = v
             if db().minQuality > v then db().minQuality = v end
         end)
 
-    Label(panel, "Items outside this range are left to you (this includes bags and materials).", 16, -360, "GameFontHighlightSmall")
+    Label(panel, "Items outside this range are left to you (this includes bags and materials).", 16, -390, "GameFontHighlightSmall")
 
     -- Minimum gain
-    Label(panel, "Minimum gain for an upgrade:", 16, -386)
+    Label(panel, "Minimum gain for an upgrade:", 16, -416)
     local eb = CreateFrame("EditBox", "ForeverAutoRollGain", panel, "InputBoxTemplate")
     eb:SetSize(60, 20)
-    eb:SetPoint("TOPLEFT", 210, -382)
+    eb:SetPoint("TOPLEFT", 210, -412)
     eb:SetAutoFocus(false)
     eb:SetMaxLetters(8)
     local function commit(self)
@@ -197,22 +210,22 @@ local function BuildMain()
     function eb:Refresh() self:SetText(tostring(db().minGain)) end
     controls[#controls + 1] = eb
     Label(panel, "Raises the bar above Forever Leveling BiS's own upgrade line (its green arrow). 0 = use its line.",
-        16, -406, "GameFontHighlightSmall")
+        16, -436, "GameFontHighlightSmall")
 
     MakeCheckbox(panel, "confirm", "Auto-confirm bind prompts for my rolls",
         "Clicks Blizzard's \"this item will bind\" popup, but only for rolls this addon made. Your manual rolls still ask.",
-        12, -428, function() return db().confirmBind end, function(v) db().confirmBind = v end)
+        12, -458, function() return db().confirmBind end, function(v) db().confirmBind = v end)
     MakeCheckbox(panel, "verbose", "Show roll decisions in chat",
         "Prints what was rolled, on which item, and why.",
-        12, -454, function() return db().verbose end, function(v) db().verbose = v end)
+        12, -484, function() return db().verbose end, function(v) db().verbose = v end)
     MakeCheckbox(panel, "dry", "Dry run (don't actually roll)",
         "Prints what would be rolled without rolling. Good for testing your settings.",
-        12, -480, function() return db().dryRun end, function(v) db().dryRun = v end)
+        12, -510, function() return db().dryRun end, function(v) db().dryRun = v end)
 
     local reset = CreateFrame("Button", "ForeverAutoRollReset", panel, "UIPanelButtonTemplate")
     reset:SetSize(150, 24)
-    reset:SetPoint("TOPLEFT", 16, -518)
-    reset:SetText("Reset to defaults")
+    reset:SetPoint("TOPLEFT", 16, -548)
+    reset:SetText("Reset to defaults")   -- keeps the always/never list
     reset:SetScript("OnClick", function() ns.ResetActive() ns.RefreshOptions() end)
 
     local copy = CreateFrame("Button", "ForeverAutoRollCopy", panel, "UIPanelButtonTemplate")
@@ -232,13 +245,6 @@ end
 ------------------------------------------------------------------------
 -- Bags and materials panel
 ------------------------------------------------------------------------
-
-local ACTIONS = {
-    { value = "need", text = "Need" },
-    { value = "greed", text = "Greed" },
-    { value = "pass", text = "Pass" },
-    { value = "ignore", text = "Leave it to me" },
-}
 
 local function BuildMaterials()
     local panel = NewPanel("Bags & Materials", "Forever Auto Roll")
@@ -312,6 +318,146 @@ local function BuildMaterials()
 end
 
 ------------------------------------------------------------------------
+-- Always / never list
+------------------------------------------------------------------------
+
+local ROW_HEIGHT = 30
+
+-- Adds an item, keeping its setting if it's already listed.
+local function AddToList(id)
+    if ns.GetDB().itemRules[id] then return end
+    ns.SetItemRule(id, "ignore")
+end
+
+local function ListRow(panel, i)
+    local row = CreateFrame("Frame", nil, panel.content)
+    row:SetSize(600, ROW_HEIGHT)
+    row:SetPoint("TOPLEFT", 0, -(i - 1) * ROW_HEIGHT)
+    row:EnableMouse(true)
+    row:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        if GameTooltip.SetItemByID then GameTooltip:SetItemByID(self.id) end
+        GameTooltip:Show()
+    end)
+    row:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
+    row.icon = row:CreateTexture(nil, "ARTWORK")
+    row.icon:SetSize(24, 24)
+    row.icon:SetPoint("LEFT", 2, 0)
+    row.name = row:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+    row.name:SetPoint("LEFT", row.icon, "RIGHT", 8, 0)
+    row.name:SetWidth(270)
+    row.name:SetJustifyH("LEFT")
+    row.name:SetWordWrap(false)
+
+    row.action = CreateFrame("Frame", "ForeverAutoRollRowDD" .. i, row, "UIDropDownMenuTemplate")
+    row.action:SetPoint("LEFT", 300, -2)
+    UIDropDownMenu_SetWidth(row.action, 110)
+    UIDropDownMenu_Initialize(row.action, function()
+        for _, o in ipairs(ACTIONS) do
+            local info = UIDropDownMenu_CreateInfo()
+            info.text, info.value = o.text, o.value
+            info.checked = (ns.GetDB().itemRules[row.id] == o.value)
+            info.func = function()
+                CloseDropDownMenus()
+                ns.SetItemRule(row.id, o.value)
+            end
+            UIDropDownMenu_AddButton(info)
+        end
+    end)
+
+    row.remove = CreateFrame("Button", nil, row, "UIPanelButtonTemplate")
+    row.remove:SetSize(80, 22)
+    row.remove:SetPoint("LEFT", 460, 0)
+    row.remove:SetText("Remove")
+    row.remove:SetScript("OnClick", function() ns.SetItemRule(row.id, nil) end)
+    return row
+end
+
+function ns.RefreshItemList()
+    local panel = listPanel
+    if not (panel and panel:IsVisible()) then return end
+    local items = {}
+    for id, action in pairs(ns.GetDB().itemRules) do
+        local text, icon, name = ns.ItemDisplay(id)
+        items[#items + 1] = { id = id, action = action, text = text, icon = icon, sort = (name or "~" .. id):lower() }
+    end
+    table.sort(items, function(a, b)
+        if a.sort ~= b.sort then return a.sort < b.sort end
+        return a.id < b.id
+    end)
+    for i, item in ipairs(items) do
+        local row = panel.rows[i]
+        if not row then row = ListRow(panel, i); panel.rows[i] = row end
+        row.id = item.id
+        row.icon:SetTexture(item.icon)
+        row.name:SetText(item.text)
+        for _, o in ipairs(ACTIONS) do
+            if o.value == item.action then UIDropDownMenu_SetText(row.action, o.text) end
+        end
+        row:Show()
+    end
+    for i = #items + 1, #panel.rows do panel.rows[i]:Hide() end
+    panel.content:SetHeight(math.max(1, #items * ROW_HEIGHT))
+    panel.empty:SetText(#items == 0 and "No items yet." or "")
+end
+
+local function BuildItemList()
+    local panel = NewPanel("Always / Never List", "Forever Auto Roll")
+    listPanel = panel
+    _G.ForeverAutoRollItemList = panel
+    panel.rows = {}
+
+    Label(panel, "Always / Never List", 16, -16, "GameFontNormalLarge")
+    Label(panel, "Items here always get their own roll, whatever the other settings say (quality range included).",
+        16, -38, "GameFontHighlightSmall")
+    panel.profileStatus = Label(panel, "", 16, -54, "GameFontHighlightSmall")
+    Label(panel, "To add an item, shift-click it in chat or your bags while this page is open, or type its ID:",
+        16, -80, "GameFontHighlightSmall")
+
+    local eb = CreateFrame("EditBox", "ForeverAutoRollItemBox", panel, "InputBoxTemplate")
+    eb:SetSize(120, 20)
+    eb:SetPoint("TOPLEFT", 24, -98)
+    eb:SetAutoFocus(false)
+    local function add()
+        local text = eb:GetText() or ""
+        local id = ns.ItemID(text) or tonumber(text:match("^%s*(%d+)%s*$"))
+        if id then AddToList(id) elseif text ~= "" then ns.Print("type an item ID (a number), or shift-click an item.") end
+        eb:SetText("")
+    end
+    eb:SetScript("OnEnterPressed", function(self) add() self:ClearFocus() end)
+    eb:SetScript("OnEscapePressed", function(self) self:SetText("") self:ClearFocus() end)
+    local button = CreateFrame("Button", "ForeverAutoRollItemAdd", panel, "UIPanelButtonTemplate")
+    button:SetSize(80, 22)
+    button:SetPoint("LEFT", eb, "RIGHT", 8, 0)
+    button:SetText("Add")
+    button:SetScript("OnClick", add)
+
+    local scroll = CreateFrame("ScrollFrame", "ForeverAutoRollItemScroll", panel, "UIPanelScrollFrameTemplate")
+    scroll:SetPoint("TOPLEFT", 16, -132)
+    scroll:SetPoint("BOTTOMRIGHT", -32, 12)
+    panel.content = CreateFrame("Frame", nil, scroll)
+    panel.content:SetSize(600, 1)
+    scroll:SetScrollChild(panel.content)
+    panel.empty = Label(panel, "", 24, -140, "GameFontDisable")
+
+    -- Shift-clicked links go to an open chat box first; otherwise they land here.
+    local function onLink(link)
+        if not panel:IsVisible() then return end
+        if ChatFrameUtil and ChatFrameUtil.GetActiveWindow and ChatFrameUtil.GetActiveWindow() then return end
+        local id = ns.ItemID(link)
+        if id then AddToList(id) end
+    end
+    if hooksecurefunc then
+        if ChatFrameUtil and ChatFrameUtil.InsertLink then
+            hooksecurefunc(ChatFrameUtil, "InsertLink", onLink)
+        elseif ChatEdit_InsertLink then
+            hooksecurefunc("ChatEdit_InsertLink", onLink)
+        end
+    end
+end
+
+------------------------------------------------------------------------
 -- Refresh / registration
 ------------------------------------------------------------------------
 
@@ -324,23 +470,28 @@ function ns.RefreshOptions()
         mainPanel.apiStatus:SetText("|cffff8800Forever Leveling BiS (API v2+) not detected. Gear auto-rolling is paused.|r")
     end
     matPanel.profileStatus:SetText("Editing: " .. ns.GetProfileLabel() .. " settings")
+    listPanel.profileStatus:SetText("Editing: " .. ns.GetProfileLabel() .. " settings")
+    ns.RefreshItemList()
 end
 
 function ns.InitOptions()
     if mainPanel then return end
     BuildMain()
     BuildMaterials()
+    BuildItemList()
 
     if Settings and Settings.RegisterCanvasLayoutCategory then
         local category = Settings.RegisterCanvasLayoutCategory(mainPanel, mainPanel.name)
         Settings.RegisterAddOnCategory(category)
         if Settings.RegisterCanvasLayoutSubcategory then
             Settings.RegisterCanvasLayoutSubcategory(category, matPanel, matPanel.name)
+            Settings.RegisterCanvasLayoutSubcategory(category, listPanel, listPanel.name)
         end
         ns.category = category
     elseif InterfaceOptions_AddCategory then
         InterfaceOptions_AddCategory(mainPanel)
         InterfaceOptions_AddCategory(matPanel)   -- nested via matPanel.parent
+        InterfaceOptions_AddCategory(listPanel)
     end
     ns.RefreshOptions()
 end
