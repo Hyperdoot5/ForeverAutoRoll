@@ -1,0 +1,14 @@
+package-as: ForeverAutoRoll
+
+ignore:
+  - tools
+  - CLAUDE.md
+  - .gitignore
+  - .pkgmeta
+
+manual-changelog:
+  filename: CHANGELOG.md
+  markup-type: markdown
+
+optional-dependencies:
+  - forever-leveling-bis

@@ -4,6 +4,7 @@
 ## Version: 1.3.2
 ## SavedVariables: ForeverAutoRollDB
 ## OptionalDeps: ForeverLevelingBiS
+## X-Curse-Project-ID: 1882788
 
 MaterialsData.lua
 ForeverAutoRoll.lua

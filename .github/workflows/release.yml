@@ -1,0 +1,28 @@
+# Uploads a release to CurseForge (project 1882788) when a version tag like v1.3.2 is pushed.
+# Needs the repo secret CF_API_KEY (a CurseForge API token).
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write   # lets the packager also make a GitHub release with the zip
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # Pinned: v2.7.0 is the first packager that maps Interface 16xxx to WoW Forever.
+      # The floating v2 tag treats it as retail.
+      - uses: BigWigsMods/packager@v2.7.0
+        with:
+          args: -g forever
+        env:
+          CF_API_KEY: ${{ secrets.CF_API_KEY }}
+          GITHUB_OAUTH: ${{ secrets.GITHUB_TOKEN }}
