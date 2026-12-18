@@ -3,7 +3,7 @@
 Shared client facts and the test setup are in `../CLAUDE.md`. This file covers this addon only.
 
 Auto-rolls Need/Greed on group loot using the Forever Leveling BiS (FLB) API. Lua addon, no build step.
-Files: `ForeverAutoRoll.toc` (load order: MaterialsData, ForeverAutoRoll, Professions, Countdown, Options), `ForeverAutoRoll.lua` (settings, rolling, slash commands), `Professions.lua` (profession window scan), `Countdown.lua` (window of waiting rolls), `Options.lua` (settings panels), `MaterialsData.lua` (GENERATED, do not hand-edit), `tools/gen_materials.py`.
+Files: `ForeverAutoRoll.toc` (load order: MaterialsData, ForeverAutoRoll, Professions, EllesmereUI, Countdown, Options), `ForeverAutoRoll.lua` (settings, rolling, slash commands), `Professions.lua` (profession window scan), `EllesmereUI.lua` (Leave it button on its roll list; reads the frame `EllesmereUILootRolls`, rows' `data.rollID` and `buttons.pass`; all rights reserved, never copy), `Countdown.lua` (window of waiting rolls), `Options.lua` (settings panels), `MaterialsData.lua` (GENERATED, do not hand-edit), `tools/gen_materials.py`.
 
 ## Addon-specific facts (verified, don't re-guess)
 - Legacy trade-skill functions (GetNumTradeSkills etc.) do not exist; use `C_TradeSkillUI` (GetAllRecipeIDs, GetRecipeInfo, GetRecipeSchematic, GetBaseProfessionInfo; events TRADE_SKILL_SHOW / TRADE_SKILL_LIST_UPDATE).

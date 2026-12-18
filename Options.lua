@@ -224,7 +224,8 @@ local function BuildMain()
 
     -- Second column, beside the tick boxes
     MakeCheckbox(panel, "countdown", "Show countdown window",
-        "Lists rolls that are about to be made, each with Leave it and Roll now buttons.",
+        "Lists rolls that are about to be made, each with Leave it and Roll now buttons. " ..
+        "If EllesmereUI shows the rolls, a Leave it button sits beside its Pass button instead.",
         340, -458, function() return db().showCountdown end, function(v) db().showCountdown = v end)
     local move = CreateFrame("Button", "ForeverAutoRollMoveWindow", panel, "UIPanelButtonTemplate")
     move:SetSize(190, 22)
