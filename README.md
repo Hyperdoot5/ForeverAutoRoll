@@ -8,11 +8,15 @@ Automatically rolls on group loot in WoW: Forever, using the
 2. Make sure **Forever Leveling BiS** is installed and enabled (API v2+).
 3. `## Interface:` in `ForeverAutoRoll.toc` is set to 16001.
 
-## How it decides (in order)
-1. **Profession material** (if enabled, and its category is ticked): your materials action.
-2. **Upgrade** for your main spec (`GetGain` at or above Forever Leveling BiS's own upgrade line, `UPGRADE_GAIN` = 0.05, the same as its green bag arrow): **Need**. *Minimum gain* can only raise that bar.
-3. **Not an upgrade / can't use it**: **Greed**.
-4. **Item data doesn't load in time**: **Greed**.
+## How it decides
+- **Upgrade** for your main spec (`GetGain` at or above Forever Leveling BiS's own upgrade line, `UPGRADE_GAIN` = 0.05, the same as its green bag arrow): **Need**. *Minimum gain* can only raise that bar.
+- **Other gear** (not an upgrade, or you can't use it): **Greed**.
+- **Bags**, and **other non-gear** (recipes, mounts, quest items...): **left to you**. Each has its own setting.
+- **Crafting materials**: same as other gear, unless you pick an action for them.
+- **Item data doesn't load in time**: **Greed**.
+
+It waits 10 seconds before rolling (0 to 30, your choice) and says in chat what it is about
+to do. Roll yourself in that time and it stays out of that item.
 
 Items outside your quality range (default green to epic) are left to you.
 If an action isn't allowed on an item (e.g. Need on something you can't need),
@@ -27,16 +31,16 @@ Game Menu > Options > AddOns > **Forever Auto Roll**, or `/far config`.
 - **Per-character settings:** tick *Use separate settings for this character*.
   That character gets its own copy of every setting; other characters keep using
   the account-wide ones. *Copy account settings here* re-syncs a character.
-- **Profession Materials** (sub-page): turn on separate handling, pick the action
-  (Need / Greed / Pass / Leave it to me), then choose what counts as a material:
-  item types (cloth, leather, metal & stone, herbs, elemental, enchanting, cooking,
-  engineering, gems, other) and/or **your professions' reagents**. Works even without
-  Forever Leveling BiS.
-- **Profession reagent lists** are built in (all ten crafting professions, taken from
-  Forever's own recipe data via UsedIn). Tick the professions you want, or press
-  *Tick my professions*. Opening a profession window (or `/far scan`) reads its recipes
-  and adds any reagent the built-in list lacks. Gear is never matched as a material:
-  weapons and armor are judged by Forever Leveling BiS.
+- **Wait before rolling:** how long you have to roll yourself first.
+- **Bags & Materials** (sub-page): what to do with bags, other non-gear and crafting
+  materials (Need / Greed / Pass / Leave it to me). Works even without Forever Leveling BiS.
+- **Which materials:** *My professions* (the reagents of this character's crafting
+  professions, kept up to date as you learn them), *Let me choose* (tick professions
+  yourself) or *All materials*. Gathering-only professions (Herbalism, Skinning) have no
+  reagents: use *Let me choose* and tick, say, Alchemy for herbs, or *All materials*.
+- Reagent lists are built in (ten professions, taken from Forever's own recipe data via
+  UsedIn). Opening a profession window (or `/far scan`) adds any reagent the list lacks.
+  Weapons and armor are always judged by Forever Leveling BiS, never as materials.
 
 ## Commands (`/far` or `/autoroll`)
 ```
@@ -46,7 +50,11 @@ Game Menu > Options > AddOns > **Forever Auto Roll**, or `/far config`.
 /far upgrade need|greed
 /far other greed|disenchant|pass|ignore
 /far unknown greed|pass|ignore
-/far materials on|off|need|greed|pass|ignore|mine
+/far delay <0-30>            seconds to wait before rolling
+/far bags need|greed|pass|ignore
+/far nongear need|greed|pass|ignore
+/far materials need|greed|pass|ignore|other     other = same as non-upgrades
+/far materials mine|pick|all                    which materials
 /far professions            reagent counts per profession
 /far scan                   read the open profession window and say what it found
 /far item <link or ID>       how an item is classified, which professions use it, BiS gain

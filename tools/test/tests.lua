@@ -37,7 +37,9 @@ local function noErrors()
 end
 local function lastRoll() return M.rolled[#M.rolled] end
 
-local function boot(before) M.Boot(DIR, before) end
+-- Boots with no roll delay, so a roll is decided at once; bootDelay keeps the default delay.
+local function bootDelay(before) M.Boot(DIR, before) end
+local function boot(before) M.Boot(DIR, before); Mock.ns.GetDB().rollDelay = 0 end
 
 -- Gear item 1000 (class 4 armor), materials 2000 (cloth 7/5), 3000 (unclassified 15/0).
 local function stock()
@@ -45,6 +47,9 @@ local function stock()
     M.items[1001] = { classID = 4, subClassID = 2 }
     M.items[2000] = { classID = 7, subClassID = 5 }
     M.items[3000] = { classID = 15, subClassID = 0 }
+    M.items[4000] = { classID = 1, subClassID = 0 }    -- bag
+    M.items[4001] = { classID = 11, subClassID = 2 }   -- quiver
+    M.items[5000] = { classID = 9, subClassID = 2 }    -- recipe
 end
 local function roll(rollID, itemID, opts)
     opts = opts or {}
@@ -197,34 +202,144 @@ test("confirm off: never confirms", function()
     eq(#M.confirmed, 0)
 end)
 
-out("Profession materials")
-test("material by item type uses the materials action", function()
-    boot(stock); M.Slash("materials on"); M.Slash("materials need")
-    roll(1, 2000)
-    eq(lastRoll()[2], NEED)
-    contains(M.ChatText(), "profession material: Cloth")
+out("Delay before rolling")
+test("default: waits 10 s, announces the roll, then makes it", function()
+    bootDelay(stock); M.gains[1000] = { gain = 0.3 }
+    roll(1, 1000)
+    contains(M.ChatText(), "in 10s")
+    M.Advance(9)
+    eq(#M.rolled, 0, "rolled too early")
+    M.Advance(1.5)
+    eq(#M.rolled, 1); eq(lastRoll()[2], NEED)
+    local _, n = M.ChatText():gsub("in 10s", "")
+    eq(n, 1, "announcements")
 end)
-test("materials work without FLB", function()
-    boot(stock); ForeverLevelingBiS_API = nil
-    M.Slash("materials on"); M.Slash("materials need")
-    roll(1, 2000)
-    eq(lastRoll()[2], NEED)
+test("rolling yourself during the delay stops ours, and its bind popup stays yours", function()
+    bootDelay(stock); M.gains[1000] = { gain = 0.3 }
+    roll(1, 1000)
+    RollOnLoot(1, PASS)
+    M.Fire("CONFIRM_LOOT_ROLL", 1, NEED)
+    M.Advance(30)
+    eq(#M.rolled, 1, "rolls"); eq(lastRoll()[2], PASS); eq(#M.confirmed, 0)
 end)
-test("unticked category falls through to the gear rules", function()
-    boot(stock); M.Slash("materials on"); M.Slash("materials need")
-    ForeverAutoRollDB.account.matCats.cloth = false
-    roll(1, 2000)
+test("our own delayed roll still confirms its bind popup", function()
+    bootDelay(stock); M.gains[1000] = { gain = 0.3 }
+    roll(1, 1000); M.Advance(11)
+    M.Fire("CONFIRM_LOOT_ROLL", 1, NEED)
+    eq(#M.confirmed, 1)
+end)
+test("a long delay never outlasts the roll timer", function()
+    bootDelay(stock); M.Slash("delay 30"); M.gains[1000] = { gain = 0.3 }
+    roll(1, 1000, { ms = 20000 })
+    M.Advance(14); eq(#M.rolled, 0)
+    M.Advance(2); eq(#M.rolled, 1)
+end)
+test("turning the addon off during the delay cancels the roll", function()
+    bootDelay(stock); M.gains[1000] = { gain = 0.3 }
+    roll(1, 1000); M.Slash("off"); M.Advance(30)
+    eq(#M.rolled, 0)
+end)
+test("the choice is made again when the delay ends", function()
+    bootDelay(stock); M.gains[1000] = { gain = 0.3 }
+    roll(1, 1000); M.gains[1000] = { gain = 0 }; M.Advance(11)
     eq(lastRoll()[2], GREED)
 end)
-test("reagent of a ticked profession counts; gear never does", function()
+test("/far delay takes 0 to 30 only", function()
+    bootDelay(stock)
+    M.Slash("delay 5"); eq(Mock.ns.GetDB().rollDelay, 5)
+    M.Slash("delay 31"); eq(Mock.ns.GetDB().rollDelay, 5)
+    M.Slash("delay -1"); eq(Mock.ns.GetDB().rollDelay, 5)
+    contains(M.ChatText(), "Usage: /far delay")
+end)
+
+out("Bags and other non-gear")
+test("bags, quivers and recipes are left to you by default", function()
     boot(stock)
-    M.Slash("materials on"); M.Slash("materials need")
-    local tailoringReagent = Mock.ns.ProfessionReagents[197][1]
-    M.items[tailoringReagent] = { classID = 15, subClassID = 0 }
-    ForeverAutoRollDB.account.matProfs[197] = true
-    roll(1, tailoringReagent)
+    roll(1, 4000); roll(2, 4001); roll(3, 5000); roll(4, 3000)
+    eq(#M.rolled, 0)
+    contains(M.ChatText(), "Leaving")
+    contains(M.ChatText(), "bag")
+end)
+test("bags and other non-gear follow their own settings", function()
+    boot(stock); M.Slash("bags need"); M.Slash("nongear pass")
+    roll(1, 4000); eq(lastRoll()[2], NEED)
+    roll(2, 5000); eq(lastRoll()[2], PASS)
+end)
+test("bag settings work without FLB", function()
+    boot(stock); ForeverLevelingBiS_API = nil; M.Slash("bags need")
+    roll(1, 4000); eq(lastRoll()[2], NEED)
+end)
+
+out("Profession materials")
+local LINEN = 2589   -- a Tailoring reagent, not a Mining one
+local function matStock() stock(); M.items[LINEN] = { classID = 7, subClassID = 5 } end
+test("materials follow the non-upgrades setting by default", function()
+    boot(matStock); M.myProfessions = { 197 }
+    roll(1, LINEN); eq(lastRoll()[2], GREED)
+end)
+test("my professions: reagents use the materials action, others follow non-upgrades", function()
+    boot(matStock); M.myProfessions = { 197 }; M.Slash("materials need")
+    roll(1, LINEN); eq(lastRoll()[2], NEED)
+    contains(M.ChatText(), "Tailoring reagent")
+    M.myProfessions = { 186 }
+    roll(2, LINEN); eq(lastRoll()[2], GREED)
+end)
+test("a profession learned later counts at once", function()
+    boot(matStock); M.Slash("materials need")
+    roll(1, LINEN); eq(lastRoll()[2], GREED)
+    M.myProfessions = { 197 }
+    roll(2, LINEN); eq(lastRoll()[2], NEED)
+end)
+test("let me choose: starts with your professions ticked, then uses the ticks", function()
+    boot(matStock); M.myProfessions = { 197 }; M.Slash("materials need"); M.Slash("materials pick")
+    eq(ForeverAutoRollDB.account.matProfs[197], true)
+    roll(1, LINEN); eq(lastRoll()[2], NEED)
+    ForeverAutoRollDB.account.matProfs = { [186] = true }
+    roll(2, LINEN); eq(lastRoll()[2], GREED)
+end)
+test("all materials: any trade good counts, without FLB too", function()
+    boot(matStock); ForeverLevelingBiS_API = nil
+    M.Slash("materials need"); M.Slash("materials all")
+    roll(1, 2000)
     eq(lastRoll()[2], NEED)
-    contains(M.ChatText(), "reagent")
+    contains(M.ChatText(), "Cloth")
+end)
+test("a reagent that isn't a trade good counts; gear never does", function()
+    boot(stock); M.myProfessions = { 197 }; M.Slash("materials need")
+    local reagents = Mock.ns.ProfessionReagents[197]
+    M.items[reagents[1]] = { classID = 15, subClassID = 0 }
+    M.items[reagents[2]] = { classID = 4, subClassID = 1 }
+    roll(1, reagents[1]); eq(lastRoll()[2], NEED)
+    roll(2, reagents[2]); eq(lastRoll()[2], GREED)
+end)
+
+out("Carrying over older materials settings")
+local function old(t) return function() matStock(); ForeverAutoRollDB = { version = 2, account = t, chars = {}, useChar = {} } end end
+test("handling off -> same as non-upgrades", function()
+    boot(old({ matEnabled = false, matAction = "need", matUseCats = true, matCats = { cloth = true } }))
+    local d = Mock.ns.GetDB()
+    eq(d.matAction, "other"); eq(d.matWhich, "mine"); eq(d.matEnabled, nil); eq(d.matCats, nil)
+end)
+test("ticked professions, item types off -> let me choose, same ticks", function()
+    boot(old({ matEnabled = true, matAction = "need", matUseCats = false, matProfs = { [197] = true } }))
+    local d = Mock.ns.GetDB()
+    eq(d.matAction, "need"); eq(d.matWhich, "pick"); eq(d.matProfs[197], true)
+    roll(1, LINEN); eq(lastRoll()[2], NEED)
+end)
+test("every item type ticked -> all materials", function()
+    boot(old({ matEnabled = true, matAction = "greed", matUseCats = true, matCats = { cloth = true, herb = true } }))
+    eq(Mock.ns.GetDB().matWhich, "all"); eq(Mock.ns.GetDB().matAction, "greed")
+end)
+test("some item types unticked, no professions -> my professions", function()
+    boot(old({ matEnabled = true, matAction = "need", matUseCats = true, matCats = { cloth = true, herb = false } }))
+    eq(Mock.ns.GetDB().matWhich, "mine")
+end)
+test("a character's own settings and v1 flat settings carry over too", function()
+    boot(function() ForeverAutoRollDB = { version = 2, account = {}, useChar = { ["Tester-Realm"] = true },
+        chars = { ["Tester-Realm"] = { matEnabled = true, matAction = "need", matUseCats = false, matProfs = { [186] = true } } } } end)
+    eq(Mock.ns.GetDB().matWhich, "pick"); eq(Mock.ns.GetDB().matAction, "need")
+    boot(function() ForeverAutoRollDB = { matEnabled = true, matAction = "pass", matUseCats = true } end)
+    eq(Mock.ns.GetDB().matWhich, "all"); eq(Mock.ns.GetDB().matAction, "pass"); eq(ForeverAutoRollDB.matEnabled, nil)
 end)
 
 out("Slash commands")
@@ -248,7 +363,7 @@ test("/far item <ID> passes a number to FLB", function()
     M.Slash("item 2000")
     noErrors()
     eq(M.gainCalls[#M.gainCalls], 2000)
-    contains(M.ChatText(), "item type match: Cloth")
+    contains(M.ChatText(), "handled as: crafting material (Cloth)")
 end)
 test("/far item with unknown ID says so", function()
     boot(stock)
@@ -264,7 +379,7 @@ end)
 test("status, help, debug, professions, config run cleanly", function()
     boot(stock)
     for _, c in ipairs({ "", "help", "debug", "professions", "config", "quality green epic", "verbose off",
-        "upgrade greed", "unknown pass", "materials mine", "nonsense" }) do
+        "upgrade greed", "unknown pass", "materials mine", "materials off", "materials on", "delay 3", "bags", "nonsense" }) do
         M.Slash(c)
     end
     noErrors()
@@ -369,13 +484,6 @@ test("opening a profession window scans by itself", function()
     eq(ForeverAutoRollDB.learned[197][999001], true)
     contains(M.ChatText(), "learned 2 new")
 end)
-test("/far materials mine ticks professions from the skill list", function()
-    boot(stock)
-    M.myProfessions = { 197, 186 }
-    M.Slash("materials mine")
-    eq(ForeverAutoRollDB.account.matProfs[197], true)
-    eq(ForeverAutoRollDB.account.matProfs[186], true)
-end)
 
 out("Settings panel")
 test("every control refreshes, dropdown and checkbox handlers work", function()
@@ -395,6 +503,18 @@ test("every control refreshes, dropdown and checkbox handlers work", function()
     eb:SetText("0.3"); eb:GetScript("OnEnterPressed")(eb)
     eq(ForeverAutoRollDB.account.minGain, 0.3)
     noErrors()
+end)
+test("which materials: the profession list shows only for Let me choose, pre-ticked", function()
+    boot(stock); M.myProfessions = { 197 }
+    Mock.ns.RefreshOptions()
+    contains(_G.ForeverAutoRollMine:GetText(), "Tailoring", "my professions line")
+    local box = _G.ForeverAutoRollCB_prof197
+    eq(box:IsShown(), false, "box shown for My professions")
+    M.ddButtons = {}; _G.ForeverAutoRollDD_matwhich._init()
+    for _, b in ipairs(M.ddButtons) do if b.value == "pick" then b.func() end end
+    eq(box:IsShown(), true, "box shown for Let me choose")
+    eq(box:GetChecked(), true, "own profession pre-ticked")
+    eq(_G.ForeverAutoRollCB_prof186:GetChecked(), false)
 end)
 
 out(string.format("\n%d passed, %d failed", results.pass, results.fail))
