@@ -281,6 +281,37 @@ test("/far profile character keeps separate settings", function()
     M.Slash("profile account")
     eq(Mock.ns.GetDB().upgradeAction, "need")
 end)
+test("character settings toggle works when GetRealmName() is empty (WoW: Forever)", function()
+    boot(function() stock(); M.player.realm = "" end)
+    Mock.ns.SetCharProfile(true)
+    noErrors()
+    eq(Mock.ns.IsCharProfile(), true, "toggle ticked")
+    eq(ForeverAutoRollDB.useChar["Tester-Realm"], true, "realm taken from UnitFullName")
+    for _, line in ipairs(M.chat) do
+        assert(not line:find("isn't available"), "refused: " .. line)
+    end
+end)
+test("character key falls back to the GUID's realm ID when no realm name is known", function()
+    boot(function()
+        stock()
+        M.player.realm, M.player.normalizedRealm, M.player.fullRealm = "", "", nil
+    end)
+    Mock.ns.SetCharProfile(true)
+    eq(Mock.ns.IsCharProfile(), true, "toggle ticked")
+    eq(ForeverAutoRollDB.useChar["Tester-6922"], true)
+end)
+test("a character keeps its own settings if the realm name shows up in a later session", function()
+    boot(function()
+        stock()
+        M.player.realm, M.player.normalizedRealm, M.player.fullRealm = "", "", nil
+    end)
+    Mock.ns.SetCharProfile(true)
+    M.Slash("upgrade greed")
+    local saved = ForeverAutoRollDB
+    boot(function() stock(); ForeverAutoRollDB = saved end)   -- realm name known this time
+    eq(Mock.ns.IsCharProfile(), true, "still on the character profile")
+    eq(Mock.ns.GetDB().upgradeAction, "greed")
+end)
 
 out("Profession window scan")
 local function tailoring(extra)

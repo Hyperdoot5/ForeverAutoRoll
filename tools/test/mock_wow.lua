@@ -142,8 +142,15 @@ function M.Reset()
     UIParent = M.NewWidget("Frame", "UIParent")
     GameTooltip = M.NewWidget("GameTooltip", "GameTooltip")
     GetTime = function() return M.now end
-    UnitName = function() return "Tester" end
-    GetRealmName = function() return "Realm" end
+    -- The player's identity. On WoW: Forever GetRealmName() (and sometimes GetNormalizedRealmName())
+    -- return "", so tests can blank any of these.
+    M.player = { name = "Tester", realm = "Realm", normalizedRealm = "Realm", fullRealm = "Realm",
+                 guid = "Player-6922-0000ABCD" }
+    UnitName = function() return M.player.name end
+    UnitFullName = function() return M.player.name, M.player.fullRealm end
+    GetRealmName = function() return M.player.realm end
+    GetNormalizedRealmName = function() return M.player.normalizedRealm end
+    UnitGUID = function() return M.player.guid end
     C_Timer = { After = function(sec, fn) M.timers[#M.timers + 1] = { at = M.now + sec, fn = fn } end }
     M.otherAddons = {}      -- name -> true for other loaded addons
     C_AddOns = {

@@ -131,9 +131,33 @@ local function Migrate(saved)
     return saved
 end
 
+local function Nonblank(s) if type(s) == "string" and s ~= "" then return s end end
+
+-- Keys this character may be saved under, best first. On WoW: Forever GetRealmName() returns ""
+-- (and GetNormalizedRealmName() sometimes does too), so try every source, ending with the
+-- realm ID in the player's GUID ("Player-6922-..."), which is always there.
+local function CharKeys()
+    local name = Nonblank(UnitName("player"))
+    if not name then return {} end
+    local _, fullRealm = UnitFullName and UnitFullName("player")
+    local realm = Nonblank(fullRealm)
+        or Nonblank(GetNormalizedRealmName and GetNormalizedRealmName())
+        or Nonblank(GetRealmName and GetRealmName())
+    local guid = UnitGUID and UnitGUID("player")
+    local realmID = type(guid) == "string" and guid:match("^Player%-(%d+)%-")
+    local keys = {}
+    if realm then keys[#keys + 1] = name .. "-" .. realm end
+    if realmID then keys[#keys + 1] = name .. "-" .. realmID end
+    return keys
+end
+
+-- The key to use: one this character already has settings under, else the best one.
 local function CharKey()
-    local name, realm = UnitName("player"), GetRealmName()
-    if name and realm and name ~= "" and realm ~= "" then return name .. "-" .. realm end
+    local keys = CharKeys()
+    for _, k in ipairs(keys) do
+        if root and (root.useChar[k] or root.chars[k]) then return k end
+    end
+    return keys[1]
 end
 
 local function SelectProfile()
@@ -187,6 +211,7 @@ function ns.GetProfileLabel()
 end
 
 function ns.SetCharProfile(on)
+    if root and not charKey then SelectProfile() end   -- name/realm may have loaded since login
     if not (root and charKey) then Print("Character info isn't available yet, try again in a moment."); return end
     if on then
         if not root.chars[charKey] then root.chars[charKey] = DeepCopy(root.account) end
