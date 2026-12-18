@@ -222,6 +222,16 @@ local function BuildMain()
         "Prints what would be rolled without rolling. Good for testing your settings.",
         12, -510, function() return db().dryRun end, function(v) db().dryRun = v end)
 
+    -- Second column, beside the tick boxes
+    MakeCheckbox(panel, "countdown", "Show countdown window",
+        "Lists rolls that are about to be made, each with Leave it and Roll now buttons.",
+        340, -458, function() return db().showCountdown end, function(v) db().showCountdown = v end)
+    local move = CreateFrame("Button", "ForeverAutoRollMoveWindow", panel, "UIPanelButtonTemplate")
+    move:SetSize(190, 22)
+    move:SetPoint("TOPLEFT", 344, -488)
+    move:SetText("Show sample to move it")
+    move:SetScript("OnClick", function() ns.ToggleSampleCountdown() end)
+
     local reset = CreateFrame("Button", "ForeverAutoRollReset", panel, "UIPanelButtonTemplate")
     reset:SetSize(150, 24)
     reset:SetPoint("TOPLEFT", 16, -548)

@@ -47,6 +47,8 @@ function Widget.Show(self) self._shown = true; local f = self._scripts.OnShow; i
 function Widget.Hide(self) self._shown = false end
 function Widget.IsVisible(self) return self._shown end
 function Widget.IsShown(self) return self._shown end
+function Widget.SetPoint(self, ...) self._point = { ... } end
+function Widget.GetPoint(self) if self._point then return unpack(self._point) end end
 function Widget.GetName(self) return self._name end
 function Widget.CreateFontString(self, name) return M.NewWidget("FontString", name) end
 function Widget.CreateTexture(self) return M.NewWidget("Texture") end
