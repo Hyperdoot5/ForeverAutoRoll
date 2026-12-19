@@ -362,6 +362,14 @@ test("window shows each pending roll and hides when they are done", function()
     M.Advance(11)
     eq(#M.rolled, 1); eq(window():IsShown(), false, "still shown after the roll")
 end)
+test("a row has room for a long item name", function()
+    bootDelay(stock); M.Slash("window")
+    local row = window().rows[1]
+    -- Gaps and icon: 2 + 24 + 6 on the left, 4 + 6 + 2 + 2 between the parts on the right.
+    local room = window()._w - 46 - row.plan._w - row.leave._w - row.now._w
+    -- In game 152 px showed about 22 letters; long item names reach about 33.
+    if room < 230 then error("only " .. room .. " px for the name") end
+end)
 test("Leave it stops only that roll", function()
     bootDelay(stock); roll(1, 1000); roll(2, 1001); M.Advance(0.5)
     window().rows[1].leave:Click()

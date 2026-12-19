@@ -7,7 +7,7 @@
 
 local ADDON_NAME, ns = ...
 
-local WIDTH, ROW_HEIGHT = 440, 30
+local WIDTH, ROW_HEIGHT = 520, 30
 local window
 local slots = {}        -- rollID -> row number
 local sample = false    -- showing a made-up roll, so the window can be moved
