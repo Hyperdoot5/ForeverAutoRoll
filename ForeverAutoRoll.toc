@@ -9,4 +9,5 @@
 MaterialsData.lua
 ForeverAutoRoll.lua
 Professions.lua
+Countdown.lua
 Options.lua

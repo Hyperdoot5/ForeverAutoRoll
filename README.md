@@ -19,7 +19,8 @@ Automatically rolls on group loot in WoW: Forever, using the
 Items on your **always/never list** skip all of this and get the roll you chose for them.
 
 It waits 10 seconds before rolling (0 to 30, your choice) and says in chat what it is about
-to do. Roll yourself in that time and it stays out of that item.
+to do. Roll yourself in that time and it stays out of that item. A small countdown window lists
+the waiting rolls, each with *Leave it* and *Roll now* buttons; `/far cancel` stops them all.
 
 Items outside your quality range (default green to epic) are left to you.
 If an action isn't allowed on an item (e.g. Need on something you can't need),
@@ -35,6 +36,8 @@ Game Menu > Options > AddOns > **Forever Auto Roll**, or `/far config`.
   That character gets its own copy of every setting; other characters keep using
   the account-wide ones. *Copy account settings here* re-syncs a character.
 - **Wait before rolling:** how long you have to roll yourself first.
+- **Show countdown window:** turn it off if you don't want it. Press *Show sample to move it*
+  (or type `/far window`), then drag it where you want it.
 - **Bags & Materials** (sub-page): what to do with bags, other non-gear and crafting
   materials (Need / Greed / Pass / Leave it to me). Works even without Forever Leveling BiS.
 - **Always / Never List** (sub-page): items with their own roll, shown with icon and name.
@@ -60,6 +63,8 @@ Game Menu > Options > AddOns > **Forever Auto Roll**, or `/far config`.
 /far always need|greed|pass|ignore <link or ID>
 /far never|forget <link or ID>                  always pass | take off the list
 /far list                                       show the always/never list
+/far cancel                  stop every roll that is counting down
+/far window                  show a sample countdown window, to move it
 /far delay <0-30>            seconds to wait before rolling
 /far bags need|greed|pass|ignore
 /far nongear need|greed|pass|ignore

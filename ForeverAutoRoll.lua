@@ -94,6 +94,7 @@ local DEFAULTS = {
     minQuality = 2,           -- only auto-roll on items at or above this quality
     maxQuality = 4,           -- ...and at or below this one (others are left to you)
     minGain = 0,              -- gain must be greater than this to count as an upgrade
+    showCountdown = true,     -- show pending rolls with Leave it / Roll now buttons
     confirmBind = true,       -- auto-click the "this item will bind" popup for rolls we made
     verbose = true,
     dryRun = false,           -- print what would happen, don't roll
@@ -426,7 +427,7 @@ end
 -- Rolling
 ------------------------------------------------------------------------
 
-local pending = {}   -- rollID -> { link, name, rollAt, deadline, announced, canNeed, canGreed, canDE }
+local pending = {}   -- rollID -> { link, name, icon, rollType, rollAt, deadline, announced, canNeed, canGreed, canDE }
 local ours = {}      -- rollID -> rollType we sent (so we only auto-confirm our own rolls)
 
 local function Finish(rollID, p, rollType, why)
@@ -506,7 +507,7 @@ local function Process(rollID, p)
     local decided, rollType, why = Decide(p, now >= p.deadline)
     if not decided then return end
     if rollType and now < p.rollAt and not db.dryRun then
-        p.announced = true   -- decided again when the delay ends, in case gear or settings changed
+        p.announced, p.rollType = true, rollType   -- decided again when the delay ends, in case gear or settings changed
         Say(string.format("%s on %s in %ds (%s). Roll yourself to override.",
             ROLL_NAME[rollType], Describe(p), math.ceil(p.rollAt - now), why))
         return
@@ -518,6 +519,47 @@ end
 -- already left pending by the time this runs.
 if hooksecurefunc and RollOnLoot then
     hooksecurefunc("RollOnLoot", function(rollID) pending[rollID] = nil end)
+end
+
+-- For the countdown window: rolls waiting for their delay, oldest first.
+function ns.GetCountdowns()
+    local list, now = {}, GetTime()
+    for rollID, p in pairs(pending) do
+        if p.announced then
+            list[#list + 1] = { rollID = rollID, text = Describe(p), icon = p.icon,
+                action = ROLL_NAME[p.rollType], left = math.max(0, math.ceil(p.rollAt - now)) }
+        end
+    end
+    table.sort(list, function(a, b) return a.rollID < b.rollID end)
+    return list
+end
+
+function ns.LeaveRoll(rollID)
+    local p = pending[rollID]
+    if p then Finish(rollID, p, nil, "you stopped it") end
+end
+
+function ns.RollNow(rollID)
+    local p = pending[rollID]
+    if not p then return end
+    p.rollAt = GetTime()
+    Process(rollID, p)
+end
+
+local function CancelAll()
+    local n = 0
+    for rollID, p in pairs(pending) do
+        pending[rollID] = nil
+        if not p.listedOnly then n = n + 1 end
+    end
+    if n == 0 then Print("nothing to cancel.")
+    else Print(string.format("stopped %d roll%s, leaving %s for you.", n, n == 1 and "" or "s", n == 1 and "it" or "them")) end
+end
+
+-- Where the countdown window was dragged to (shared by all characters).
+function ns.WindowPos(pos)
+    if root and pos then root.windowPos = pos end
+    return root and root.windowPos
 end
 
 local function ProcessAll()
@@ -533,7 +575,7 @@ end
 local function OnStartLootRoll(rollID, rollTime)
     if not (db and db.enabled) then return end
 
-    local _, name, _, quality, _, canNeed, canGreed, canDE = GetLootRollItemInfo(rollID)
+    local icon, name, _, quality, _, canNeed, canGreed, canDE = GetLootRollItemInfo(rollID)
     quality = quality or 0
     local link = GetLootRollItemLink(rollID)
     local rule = ItemRule(link)
@@ -558,6 +600,7 @@ local function OnStartLootRoll(rollID, rollTime)
     local deadline = now + math.max(seconds - 5, 1)   -- decide with a safety margin
     local p = {
         link = link,
+        icon = icon,
         name = name,
         canNeed = canNeed, canGreed = canGreed, canDE = canDE,
         deadline = deadline,
@@ -592,6 +635,7 @@ FAR:SetScript("OnEvent", function(_, event, ...)
         FillDefaults(root.account)
         MigrateProfessions()
         SelectProfile()
+        ns.InitCountdown()
         if ns.InitOptions then ns.InitOptions() end
     elseif event == "PLAYER_LOGIN" then
         SelectProfile()   -- the character name/realm are guaranteed to be known by now
@@ -631,6 +675,7 @@ FAR:SetScript("OnUpdate", function(_, dt)
     if elapsed < 0.25 then return end
     elapsed = 0
     if next(pending) then ProcessAll() end
+    ns.UpdateCountdown()
 end)
 
 ------------------------------------------------------------------------
@@ -675,6 +720,8 @@ local function Help()
     print("  /far list                      show the list")
     print("  /far unknown greed|pass|ignore  if item data won't load in time")
     print("  /far delay <0-30>              seconds to wait before rolling, so you can roll first")
+    print("  /far cancel                    stop every roll that is counting down")
+    print("  /far window                    show a sample countdown window, to move it")
     print("  /far bags need|greed|pass|ignore       bags and quivers")
     print("  /far nongear need|greed|pass|ignore    recipes, mounts and other non-gear")
     print("  /far materials need|greed|pass|ignore|other   crafting materials (other = same as non-upgrades)")
@@ -847,6 +894,10 @@ local function HandleSlash(msg)
         RuleCommand(cmd, a, msg)
     elseif cmd == "list" then
         ListCommand()
+    elseif cmd == "cancel" then
+        CancelAll(); ns.UpdateCountdown()
+    elseif cmd == "window" then
+        ns.ToggleSampleCountdown()
     elseif cmd == "delay" then
         local n = tonumber(a)
         if n and n >= 0 and n <= MAX_DELAY then
