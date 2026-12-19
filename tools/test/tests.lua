@@ -66,7 +66,7 @@ out("Loading and login")
 test("addon files load without syntax errors", function()
     M.Reset()
     local files = M.LoadAddon(DIR)
-    eq(#files, 5, "files in .toc")
+    eq(#files, 6, "files in .toc")
 end)
 test("login: settings, options panel and FLB hook set up", function()
     boot(stock)
@@ -421,6 +421,65 @@ test("/far window shows a sample to move, remembers the place, and never rolls",
     bootDelay(function() stock(); ForeverAutoRollDB = saved end)
     local p, _, _, x, y = window():GetPoint()
     eq(p, "TOPLEFT"); eq(x, 5); eq(y, 700)
+end)
+
+out("EllesmereUI roll list")
+-- The parts of EllesmereUI's list that we read: a named frame whose child rows hold
+-- data.rollID and buttons.pass.
+local function euiRow(rollID)
+    local r = M.NewWidget("Frame")
+    r.data = { rollID = rollID }
+    r.buttons = { pass = M.NewWidget("Button") }
+    return r
+end
+local function euiList(...)
+    local rows = { ... }
+    local f = M.NewWidget("Frame", "EllesmereUILootRolls")
+    f.GetChildren = function() return unpack(rows) end
+    return f
+end
+local function euiButton(i) return Mock.ns.ellesmereButtons[i] end
+local function bootEUI() bootDelay(function() stock(); _G.EllesmereUILootRolls = nil end) end
+test("Leave it sits on the matching row and the window stays away", function()
+    bootEUI(); local a, b = euiRow(1), euiRow(2); euiList(a, b)
+    roll(2, 1001); M.Advance(0.5)
+    eq(window():IsShown(), false, "window shown too")
+    eq(euiButton(1):IsShown(), true); eq(euiButton(2), nil)
+    local _, anchor = euiButton(1):GetPoint(); eq(anchor, b, "row")
+    contains(euiButton(1):GetText(), "Leave it")
+    euiButton(1):Click(); M.Advance(0.5)
+    eq(euiButton(1):IsShown(), false)
+    M.Advance(30); eq(#M.rolled, 0)
+end)
+test("the button goes when the roll is made, and is used again", function()
+    bootEUI(); euiList(euiRow(1), euiRow(2))
+    roll(1, 1000); M.Advance(11)
+    eq(#M.rolled, 1); eq(euiButton(1):IsShown(), false)
+    roll(2, 1001); M.Advance(0.5)
+    eq(euiButton(1):IsShown(), true); eq(euiButton(1).rollID, 2); eq(euiButton(2), nil)
+end)
+test("rolls without a row, or a hidden list, use the window", function()
+    bootEUI(); local f = euiList(euiRow(1))
+    roll(1, 1000); roll(2, 1001); M.Advance(0.5)
+    eq(euiButton(1).rollID, 1); eq(window().rows[1].rollID, 2)
+    f:Hide(); M.Advance(0.5)
+    eq(euiButton(1):IsShown(), false)
+    eq(window().rows[2].rollID, 1)
+end)
+test("an EllesmereUI update that changes its rows falls back to the window, without errors", function()
+    for _, broken in ipairs({
+        function(r) r.data = nil end, function(r) r.data = "x" end,
+        function(r) r.buttons = nil end, function(r, f) f.GetChildren = function() error("changed") end end,
+    }) do
+        bootEUI(); local r = euiRow(1); local f = euiList(r); broken(r, f)
+        roll(1, 1000); M.Advance(0.5)
+        eq(window():IsShown(), true); eq(euiButton(1), nil); noErrors()
+        M.Advance(11); eq(#M.rolled, 1)
+    end
+end)
+test("turning the countdown window off hides the EllesmereUI button too", function()
+    bootEUI(); euiList(euiRow(1)); Mock.ns.GetDB().showCountdown = false
+    roll(1, 1000); M.Advance(0.5); eq(euiButton(1), nil)
 end)
 
 out("Bags and other non-gear")

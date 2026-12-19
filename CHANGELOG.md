@@ -5,6 +5,8 @@
   you roll yourself first the addon leaves that item alone.
 - New: a countdown window lists the waiting rolls, each with *Leave it* and *Roll now*.
   `/far cancel` stops them all. `/far window` shows a sample so you can move it.
+- New: with EllesmereUI's loot roll list, a *Leave it* button sits beside its Pass button
+  instead of the countdown window.
 - New: bags and other non-gear (recipes, mounts...) have their own settings, and are left to
   you by default. Before, they were rolled on as if they were gear you can't use.
 - New: gear that will be an upgrade at a higher level has its own setting, and is left to

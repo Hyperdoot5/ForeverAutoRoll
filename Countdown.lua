@@ -2,6 +2,7 @@
   Forever Auto Roll: countdown window
   Lists the rolls waiting for their delay, each with "Leave it" and "Roll now".
   A roll keeps its row until the window closes, so a row never changes under the mouse.
+  Rolls shown by EllesmereUI's own list get a button there instead (EllesmereUI.lua).
 ]]
 
 local ADDON_NAME, ns = ...
@@ -94,6 +95,7 @@ function ns.UpdateCountdown()
     if not window then return end
     local db = ns.GetDB()
     local rolls = (db and db.showCountdown) and ns.GetCountdowns() or {}
+    rolls = ns.PlaceOnEllesmere(rolls)   -- those get their button on EllesmereUI's own list
     if sample then rolls[#rolls + 1] = SAMPLE end
 
     if #rolls == 0 then

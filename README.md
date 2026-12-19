@@ -21,6 +21,7 @@ Items on your **always/never list** skip all of this and get the roll you chose 
 It waits 10 seconds before rolling (0 to 30, your choice) and says in chat what it is about
 to do. Roll yourself in that time and it stays out of that item. A small countdown window lists
 the waiting rolls, each with *Leave it* and *Roll now* buttons; `/far cancel` stops them all.
+If EllesmereUI's loot roll list is on, a *Leave it* button sits beside its Pass button instead.
 
 Items outside your quality range (default green to epic) are left to you.
 If an action isn't allowed on an item (e.g. Need on something you can't need),

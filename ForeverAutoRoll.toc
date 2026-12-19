@@ -9,5 +9,6 @@
 MaterialsData.lua
 ForeverAutoRoll.lua
 Professions.lua
+EllesmereUI.lua
 Countdown.lua
 Options.lua
