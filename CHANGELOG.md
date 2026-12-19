@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.4.0
 - New: *Wait before rolling* (default 10 seconds, 0 to 30). Chat says what's coming, and if
   you roll yourself first the addon leaves that item alone.
 - New: a countdown window lists the waiting rolls, each with *Leave it* and *Roll now*.
