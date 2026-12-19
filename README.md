@@ -10,10 +10,13 @@ Automatically rolls on group loot in WoW: Forever, using the
 
 ## How it decides
 - **Upgrade** for your main spec (`GetGain` at or above Forever Leveling BiS's own upgrade line, `UPGRADE_GAIN` = 0.05, the same as its green bag arrow): **Need**. *Minimum gain* can only raise that bar.
+- **Upgrades you can't wear until a higher level**: **left to you**, with their own setting.
 - **Other gear** (not an upgrade, or you can't use it): **Greed**.
 - **Bags**, and **other non-gear** (recipes, mounts, quest items...): **left to you**. Each has its own setting.
 - **Crafting materials**: same as other gear, unless you pick an action for them.
 - **Item data doesn't load in time**: **Greed**.
+
+Items on your **always/never list** skip all of this and get the roll you chose for them.
 
 It waits 10 seconds before rolling (0 to 30, your choice) and says in chat what it is about
 to do. Roll yourself in that time and it stays out of that item.
@@ -34,6 +37,9 @@ Game Menu > Options > AddOns > **Forever Auto Roll**, or `/far config`.
 - **Wait before rolling:** how long you have to roll yourself first.
 - **Bags & Materials** (sub-page): what to do with bags, other non-gear and crafting
   materials (Need / Greed / Pass / Leave it to me). Works even without Forever Leveling BiS.
+- **Always / Never List** (sub-page): items with their own roll, shown with icon and name.
+  Shift-click an item in chat or your bags while the page is open to add it, or type its
+  ID. The list beats every other rule, the quality range included. *Reset to defaults* keeps it.
 - **Which materials:** *My professions* (the reagents of this character's crafting
   professions, kept up to date as you learn them), *Let me choose* (tick professions
   yourself) or *All materials*. Gathering-only professions (Herbalism, Skinning) have no
@@ -50,6 +56,10 @@ Game Menu > Options > AddOns > **Forever Auto Roll**, or `/far config`.
 /far upgrade need|greed
 /far other greed|disenchant|pass|ignore
 /far unknown greed|pass|ignore
+/far later need|greed|pass|ignore               upgrades for a higher level
+/far always need|greed|pass|ignore <link or ID>
+/far never|forget <link or ID>                  always pass | take off the list
+/far list                                       show the always/never list
 /far delay <0-30>            seconds to wait before rolling
 /far bags need|greed|pass|ignore
 /far nongear need|greed|pass|ignore

@@ -5,6 +5,10 @@
   you roll yourself first the addon leaves that item alone.
 - New: bags and other non-gear (recipes, mounts...) have their own settings, and are left to
   you by default. Before, they were rolled on as if they were gear you can't use.
+- New: gear that will be an upgrade at a higher level has its own setting, and is left to
+  you by default. Before, it was rolled on as gear you can't use.
+- New: an always/never list, editable in the settings (icon, name and roll for each item)
+  or with `/far always`, `/far never` and `/far forget`. It beats every other rule.
 - Changed: crafting materials are now two choices, how to roll and which materials.
   *My professions* follows this character's professions by itself. Existing settings carry
   over; the item type ticks are gone.
