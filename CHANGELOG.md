@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.5.0-beta1
 - New: upgrades for the off specs you set up in Forever Leveling BiS have their own setting,
   *Off-spec upgrades* (or `/far offspec`), and are left to you by default. Before, they were
   rolled on as gear that's no upgrade. Main-spec upgrades still come first.
