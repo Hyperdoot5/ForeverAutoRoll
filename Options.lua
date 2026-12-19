@@ -154,16 +154,19 @@ local function BuildMain()
         { value = "ignore", text = "Leave it to me" },
     }, function() return db().otherAction end, function(v) db().otherAction = v end)
 
-    MakeDropdown(panel, "later", "Upgrades at a higher level:", -210, ACTIONS,
+    MakeDropdown(panel, "offspec", "Off-spec upgrades:", -210, ACTIONS,
+        function() return db().offSpecAction end, function(v) db().offSpecAction = v end)
+
+    MakeDropdown(panel, "later", "Upgrades at a higher level:", -240, ACTIONS,
         function() return db().laterAction end, function(v) db().laterAction = v end)
 
-    MakeDropdown(panel, "unknown", "If item data won't load:", -240, {
+    MakeDropdown(panel, "unknown", "If item data won't load:", -270, {
         { value = "greed", text = "Greed" },
         { value = "pass", text = "Pass" },
         { value = "ignore", text = "Leave it to me" },
     }, function() return db().unknownAction end, function(v) db().unknownAction = v end)
 
-    MakeDropdown(panel, "delay", "Wait before rolling:", -270, {
+    MakeDropdown(panel, "delay", "Wait before rolling:", -300, {
         { value = 0, text = "Don't wait" },
         { value = 3, text = "3 seconds" },
         { value = 5, text = "5 seconds" },
@@ -173,30 +176,30 @@ local function BuildMain()
         { value = 30, text = "30 seconds" },
     }, function() return db().rollDelay end, function(v) db().rollDelay = v end)
 
-    Label(panel, "Which items", 16, -308, "GameFontNormalLarge")
+    Label(panel, "Which items", 16, -338, "GameFontNormalLarge")
     local qopts = QualityOptions()
 
-    MakeDropdown(panel, "minq", "Lowest quality:", -328, qopts,
+    MakeDropdown(panel, "minq", "Lowest quality:", -358, qopts,
         function() return db().minQuality end,
         function(v)
             db().minQuality = v
             if db().maxQuality < v then db().maxQuality = v end
         end)
 
-    MakeDropdown(panel, "maxq", "Highest quality:", -358, qopts,
+    MakeDropdown(panel, "maxq", "Highest quality:", -388, qopts,
         function() return db().maxQuality end,
         function(v)
             db().maxQuality = v
             if db().minQuality > v then db().minQuality = v end
         end)
 
-    Label(panel, "Items outside this range are left to you (this includes bags and materials).", 16, -390, "GameFontHighlightSmall")
+    Label(panel, "Items outside this range are left to you (this includes bags and materials).", 16, -420, "GameFontHighlightSmall")
 
     -- Minimum gain
-    Label(panel, "Minimum gain for an upgrade:", 16, -416)
+    Label(panel, "Minimum gain for an upgrade:", 16, -446)
     local eb = CreateFrame("EditBox", "ForeverAutoRollGain", panel, "InputBoxTemplate")
     eb:SetSize(60, 20)
-    eb:SetPoint("TOPLEFT", 210, -412)
+    eb:SetPoint("TOPLEFT", 210, -442)
     eb:SetAutoFocus(false)
     eb:SetMaxLetters(8)
     local function commit(self)
@@ -210,32 +213,32 @@ local function BuildMain()
     function eb:Refresh() self:SetText(tostring(db().minGain)) end
     controls[#controls + 1] = eb
     Label(panel, "Raises the bar above Forever Leveling BiS's own upgrade line (its green arrow). 0 = use its line.",
-        16, -436, "GameFontHighlightSmall")
+        16, -466, "GameFontHighlightSmall")
 
     MakeCheckbox(panel, "confirm", "Auto-confirm bind prompts for my rolls",
         "Clicks Blizzard's \"this item will bind\" popup, but only for rolls this addon made. Your manual rolls still ask.",
-        12, -458, function() return db().confirmBind end, function(v) db().confirmBind = v end)
+        12, -488, function() return db().confirmBind end, function(v) db().confirmBind = v end)
     MakeCheckbox(panel, "verbose", "Show roll decisions in chat",
         "Prints what was rolled, on which item, and why.",
-        12, -484, function() return db().verbose end, function(v) db().verbose = v end)
+        12, -514, function() return db().verbose end, function(v) db().verbose = v end)
     MakeCheckbox(panel, "dry", "Dry run (don't actually roll)",
         "Prints what would be rolled without rolling. Good for testing your settings.",
-        12, -510, function() return db().dryRun end, function(v) db().dryRun = v end)
+        340, -98, function() return db().dryRun end, function(v) db().dryRun = v end)
 
     -- Second column, beside the tick boxes
     MakeCheckbox(panel, "countdown", "Show countdown window",
         "Lists rolls that are about to be made, each with Leave it and Roll now buttons. " ..
         "If EllesmereUI shows the rolls, a Leave it button sits beside its Pass button instead.",
-        340, -458, function() return db().showCountdown end, function(v) db().showCountdown = v end)
+        340, -488, function() return db().showCountdown end, function(v) db().showCountdown = v end)
     local move = CreateFrame("Button", "ForeverAutoRollMoveWindow", panel, "UIPanelButtonTemplate")
     move:SetSize(190, 22)
-    move:SetPoint("TOPLEFT", 344, -488)
+    move:SetPoint("TOPLEFT", 344, -518)
     move:SetText("Show sample to move it")
     move:SetScript("OnClick", function() ns.ToggleSampleCountdown() end)
 
     local reset = CreateFrame("Button", "ForeverAutoRollReset", panel, "UIPanelButtonTemplate")
     reset:SetSize(150, 24)
-    reset:SetPoint("TOPLEFT", 16, -548)
+    reset:SetPoint("TOPLEFT", 16, -552)
     reset:SetText("Reset to defaults")   -- keeps the always/never list
     reset:SetScript("OnClick", function() ns.ResetActive() ns.RefreshOptions() end)
 
