@@ -47,7 +47,7 @@ function Widget.Show(self) self._shown = true; local f = self._scripts.OnShow; i
 function Widget.Hide(self) self._shown = false end
 function Widget.IsShown(self) return self._shown end
 function Widget.GetName(self) return self._name end
-function Widget.CreateFontString(self) return M.NewWidget("FontString") end
+function Widget.CreateFontString(self, name) return M.NewWidget("FontString", name) end
 function Widget.CreateTexture(self) return M.NewWidget("Texture") end
 function Widget.Click(self) local f = self._scripts.OnClick; if f then f(self, "LeftButton") end end
 
@@ -187,6 +187,10 @@ function M.Reset()
     end
     GetLootRollItemLink = function(rollID) local r = M.rolls[rollID]; return r and r.link end
     RollOnLoot = function(rollID, rollType) M.rolled[#M.rolled + 1] = { rollID, rollType } end
+    hooksecurefunc = function(name, fn)   -- runs fn after the original, as the game does
+        local orig = _G[name]
+        _G[name] = function(...) orig(...); fn(...) end
+    end
     ConfirmLootRoll = function(rollID, rollType) M.confirmed[#M.confirmed + 1] = { rollID, rollType } end
     StaticPopup_Hide = noop
 

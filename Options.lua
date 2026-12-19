@@ -1,7 +1,7 @@
 --[[
   Forever Auto Roll: settings panels
     AddOns > Forever Auto Roll                       (general + per-character switch)
-    AddOns > Forever Auto Roll > Profession Materials
+    AddOns > Forever Auto Roll > Bags & Materials
   Every control reads/writes the ACTIVE settings table (account-wide or this
   character's) through ns.GetDB(), so changes apply immediately.
 ]]
@@ -114,7 +114,7 @@ local function BuildMain()
     panel.apiStatus = Label(panel, "", 16, -54, "GameFontHighlightSmall")
 
     local prof = MakeCheckbox(panel, "profile", "Use separate settings for this character", 
-        "When on, this character keeps its own copy of every setting (including Profession Materials). " ..
+        "When on, this character keeps its own copy of every setting (including Bags & Materials). " ..
         "Other characters keep using the account-wide settings. Turning it on starts from a copy of the account-wide settings.",
         12, -72,
         function() return ns.IsCharProfile() end,
@@ -137,7 +137,7 @@ local function BuildMain()
         { value = "greed", text = "Greed" },
     }, function() return db().upgradeAction end, function(v) db().upgradeAction = v end)
 
-    MakeDropdown(panel, "other", "Non-upgrades:", -180, {
+    MakeDropdown(panel, "other", "Gear that's no upgrade:", -180, {
         { value = "greed", text = "Greed" },
         { value = "disenchant", text = "Disenchant (if allowed)" },
         { value = "pass", text = "Pass" },
@@ -150,30 +150,40 @@ local function BuildMain()
         { value = "ignore", text = "Leave it to me" },
     }, function() return db().unknownAction end, function(v) db().unknownAction = v end)
 
-    Label(panel, "Which items", 16, -248, "GameFontNormalLarge")
+    MakeDropdown(panel, "delay", "Wait before rolling:", -240, {
+        { value = 0, text = "Don't wait" },
+        { value = 3, text = "3 seconds" },
+        { value = 5, text = "5 seconds" },
+        { value = 10, text = "10 seconds" },
+        { value = 15, text = "15 seconds" },
+        { value = 20, text = "20 seconds" },
+        { value = 30, text = "30 seconds" },
+    }, function() return db().rollDelay end, function(v) db().rollDelay = v end)
+
+    Label(panel, "Which items", 16, -278, "GameFontNormalLarge")
     local qopts = QualityOptions()
 
-    MakeDropdown(panel, "minq", "Lowest quality:", -268, qopts,
+    MakeDropdown(panel, "minq", "Lowest quality:", -298, qopts,
         function() return db().minQuality end,
         function(v)
             db().minQuality = v
             if db().maxQuality < v then db().maxQuality = v end
         end)
 
-    MakeDropdown(panel, "maxq", "Highest quality:", -298, qopts,
+    MakeDropdown(panel, "maxq", "Highest quality:", -328, qopts,
         function() return db().maxQuality end,
         function(v)
             db().maxQuality = v
             if db().minQuality > v then db().minQuality = v end
         end)
 
-    Label(panel, "Items outside this range are left to you (this includes profession materials).", 16, -330, "GameFontHighlightSmall")
+    Label(panel, "Items outside this range are left to you (this includes bags and materials).", 16, -360, "GameFontHighlightSmall")
 
     -- Minimum gain
-    Label(panel, "Minimum gain for an upgrade:", 16, -356)
+    Label(panel, "Minimum gain for an upgrade:", 16, -386)
     local eb = CreateFrame("EditBox", "ForeverAutoRollGain", panel, "InputBoxTemplate")
     eb:SetSize(60, 20)
-    eb:SetPoint("TOPLEFT", 210, -352)
+    eb:SetPoint("TOPLEFT", 210, -382)
     eb:SetAutoFocus(false)
     eb:SetMaxLetters(8)
     local function commit(self)
@@ -187,21 +197,21 @@ local function BuildMain()
     function eb:Refresh() self:SetText(tostring(db().minGain)) end
     controls[#controls + 1] = eb
     Label(panel, "Raises the bar above Forever Leveling BiS's own upgrade line (its green arrow). 0 = use its line.",
-        16, -376, "GameFontHighlightSmall")
+        16, -406, "GameFontHighlightSmall")
 
     MakeCheckbox(panel, "confirm", "Auto-confirm bind prompts for my rolls",
         "Clicks Blizzard's \"this item will bind\" popup, but only for rolls this addon made. Your manual rolls still ask.",
-        12, -398, function() return db().confirmBind end, function(v) db().confirmBind = v end)
+        12, -428, function() return db().confirmBind end, function(v) db().confirmBind = v end)
     MakeCheckbox(panel, "verbose", "Show roll decisions in chat",
         "Prints what was rolled, on which item, and why.",
-        12, -424, function() return db().verbose end, function(v) db().verbose = v end)
+        12, -454, function() return db().verbose end, function(v) db().verbose = v end)
     MakeCheckbox(panel, "dry", "Dry run (don't actually roll)",
         "Prints what would be rolled without rolling. Good for testing your settings.",
-        12, -450, function() return db().dryRun end, function(v) db().dryRun = v end)
+        12, -480, function() return db().dryRun end, function(v) db().dryRun = v end)
 
     local reset = CreateFrame("Button", "ForeverAutoRollReset", panel, "UIPanelButtonTemplate")
     reset:SetSize(150, 24)
-    reset:SetPoint("TOPLEFT", 16, -488)
+    reset:SetPoint("TOPLEFT", 16, -518)
     reset:SetText("Reset to defaults")
     reset:SetScript("OnClick", function() ns.ResetActive() ns.RefreshOptions() end)
 
@@ -220,89 +230,85 @@ local function BuildMain()
 end
 
 ------------------------------------------------------------------------
--- Profession materials panel
+-- Bags and materials panel
 ------------------------------------------------------------------------
 
-local profBoxes = {}
+local ACTIONS = {
+    { value = "need", text = "Need" },
+    { value = "greed", text = "Greed" },
+    { value = "pass", text = "Pass" },
+    { value = "ignore", text = "Leave it to me" },
+}
 
 local function BuildMaterials()
-    local panel = NewPanel("Profession Materials", "Forever Auto Roll")
+    local panel = NewPanel("Bags & Materials", "Forever Auto Roll")
     matPanel = panel
     local function db() return ns.GetDB() end
 
-    Label(panel, "Profession Materials", 16, -16, "GameFontNormalLarge")
-    Label(panel, "Choose how to roll on crafting and gathering materials, which have no gear gain to judge.",
+    Label(panel, "Bags & Materials", 16, -16, "GameFontNormalLarge")
+    Label(panel, "Forever Leveling BiS only scores gear, so choose here what to do with everything else.",
         16, -38, "GameFontHighlightSmall")
     panel.profileStatus = Label(panel, "", 16, -54, "GameFontHighlightSmall")
 
-    MakeCheckbox(panel, "matEnabled", "Handle profession materials separately",
-        "When off, materials follow the \"Non-upgrades\" setting on the main page (Greed by default).",
-        12, -76, function() return db().matEnabled end, function(v) db().matEnabled = v end)
+    Label(panel, "Not gear", 16, -84, "GameFontNormalLarge")
+    MakeDropdown(panel, "bags", "Bags:", -104, ACTIONS,
+        function() return db().bagAction end, function(v) db().bagAction = v end)
+    MakeDropdown(panel, "nongear", "Other non-gear:", -134, ACTIONS,
+        function() return db().nonGearAction end, function(v) db().nonGearAction = v end)
+    Label(panel, "Other non-gear: recipes, mounts, quest items and so on. Crafting materials are set below.",
+        16, -168, "GameFontHighlightSmall")
 
-    MakeDropdown(panel, "mataction", "Roll on materials:", -108, {
-        { value = "need", text = "Need" },
-        { value = "greed", text = "Greed" },
-        { value = "pass", text = "Pass" },
-        { value = "ignore", text = "Leave it to me" },
-    }, function() return db().matAction end, function(v) db().matAction = v end)
+    Label(panel, "Crafting materials", 16, -198, "GameFontNormalLarge")
+    local matActions = { { value = "other", text = "Same as non-upgrades" } }
+    for _, o in ipairs(ACTIONS) do matActions[#matActions + 1] = o end
+    MakeDropdown(panel, "mataction", "Roll on materials:", -218, matActions,
+        function() return db().matAction end, function(v) db().matAction = v end)
+    MakeDropdown(panel, "matwhich", "Which materials:", -248, {
+        { value = "mine", text = "My professions" },
+        { value = "pick", text = "Let me choose" },
+        { value = "all", text = "All materials" },
+    }, function() return db().matWhich end, function(v) ns.SetMatWhich(v) end)
+    Label(panel, "Materials outside this choice are rolled on like gear that's no upgrade.",
+        16, -282, "GameFontHighlightSmall")
 
-    MakeCheckbox(panel, "matUseCats", "Match by item type (ticked types below)",
-        "Turn this off to match only by profession (the list further down).",
-        12, -140, function() return db().matUseCats end, function(v) db().matUseCats = v end)
-
-    Label(panel, "Item types", 16, -170, "GameFontNormalLarge")
-    for i, cat in ipairs(ns.MATERIAL_CATEGORIES) do
-        local col, row = (i - 1) % 3, math.floor((i - 1) / 3)
-        MakeCheckbox(panel, "cat_" .. cat.key, cat.label,
-            "Apply the materials action to " .. cat.label .. ".",
-            12 + col * 200, -192 - row * 24,
-            function() return db().matCats[cat.key] end,
-            function(v) db().matCats[cat.key] = v end)
+    -- One line that says what the choice means; the tick boxes below it show for "Let me choose".
+    local mine = panel:CreateFontString("ForeverAutoRollMine", "ARTWORK", "GameFontHighlight")
+    mine:SetPoint("TOPLEFT", 16, -306)
+    mine:SetJustifyH("LEFT")
+    function mine:Refresh()
+        local which = db().matWhich
+        if which == "pick" then
+            self:SetText("Reagents of these professions:")
+        elseif which == "all" then
+            self:SetText("Every trade good, gem and profession reagent.")
+        else
+            local names = {}
+            for id in pairs(ns.GetMyProfessions()) do names[#names + 1] = ns.ProfName(id) end
+            table.sort(names)
+            self:SetText("This character: " .. (#names > 0 and table.concat(names, ", ") or "no crafting professions found"))
+        end
     end
-    Label(panel, "Not sure how an item is classified? Type /far item and shift-click it into the chat box.",
-        16, -302, "GameFontHighlightSmall")
+    controls[#controls + 1] = mine
 
-    Label(panel, "Professions", 16, -326, "GameFontNormalLarge")
-    Label(panel, "Reagents of a ticked profession count as materials, whatever their item type. Gear is never matched this way.",
-        16, -348, "GameFontHighlightSmall")
     for i, id in ipairs(ns.ProfessionOrder or {}) do
         local col, row = (i - 1) % 3, math.floor((i - 1) / 3)
         local cb = MakeCheckbox(panel, "prof" .. id, ns.ProfessionNames[id],
             "Treat the reagents of " .. ns.ProfessionNames[id] .. " as materials.",
-            12 + col * 180, -372 - row * 24,
-            function() local m = ns.GetDB().matProfs; return m and m[id] end,
-            function(v)
-                local d = ns.GetDB()
-                d.matProfs = d.matProfs or {}
-                d.matProfs[id] = v or nil
-            end)
+            12 + col * 180, -326 - row * 24,
+            function() return db().matProfs[id] end,
+            function(v) db().matProfs[id] = v or nil end)
         local base = cb.Refresh
         function cb:Refresh()
             base(self)
-            local name = ns.ProfName and ns.ProfName(id) or ns.ProfessionNames[id]
-            self.label:SetText(name .. " |cff999999(" .. ns.ReagentCount(id) .. ")|r")
+            self.label:SetText(ns.ProfName(id) .. " |cff999999(" .. ns.ReagentCount(id) .. ")|r")
+            if db().matWhich == "pick" then self:Show() else self:Hide() end
         end
-        profBoxes[id] = cb
     end
 
-    local mine = CreateFrame("Button", "ForeverAutoRollTickMine", panel, "UIPanelButtonTemplate")
-    mine:SetSize(170, 24)
-    mine:SetPoint("TOPLEFT", 16, -480)
-    mine:SetText("Tick my professions")
-    mine:SetScript("OnClick", function()
-        ns.TickMyProfessions()
-        ns.RefreshOptions()
-    end)
-    local clear = CreateFrame("Button", "ForeverAutoRollClearProfs", panel, "UIPanelButtonTemplate")
-    clear:SetSize(110, 24)
-    clear:SetPoint("LEFT", mine, "RIGHT", 8, 0)
-    clear:SetText("Untick all")
-    clear:SetScript("OnClick", function()
-        ns.GetDB().matProfs = {}
-        ns.RefreshOptions()
-    end)
     Label(panel, "Open a profession window once and its recipes are read, adding any reagent the built-in list lacks.",
-        16, -512, "GameFontHighlightSmall")
+        16, -432, "GameFontHighlightSmall")
+    Label(panel, "Not sure how an item is handled? Type /far item and shift-click it into the chat box.",
+        16, -448, "GameFontHighlightSmall")
 end
 
 ------------------------------------------------------------------------

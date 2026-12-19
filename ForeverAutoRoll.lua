@@ -3,11 +3,13 @@
   Rolls on group loot for you, using Forever Leveling BiS (ForeverLevelingBiS_API v2)
   to decide whether an item is an upgrade for your main spec.
 
-  Per roll, in order:
-    1. Profession material (if enabled and its category is ticked) -> materials action
-    2. gain > minGain                                              -> "upgrade" action (default Need)
-    3. anything else                                               -> "other" action   (default Greed)
-    4. item data never loaded in time                              -> "unknown" action (default Greed)
+  What to do, by kind of item:
+    1. Bag, or other non-gear (recipes, mounts...)  -> their own actions (default: leave it to you)
+    2. Crafting material you chose to handle        -> materials action; other materials -> "other"
+    3. Gear, gain at or above the upgrade line      -> "upgrade" action (default Need)
+    4. Any other gear                               -> "other" action   (default Greed)
+    5. Item data never loaded in time               -> "unknown" action (default Greed)
+  The roll is made after a delay (default 10 s), unless you roll yourself first.
 
   Settings can be account-wide or per character (see /far profile).
 ]]
@@ -29,10 +31,9 @@ local QUALITY_BY_NAME = {
 }
 
 ------------------------------------------------------------------------
--- Profession material categories
--- match = list of { itemClassID [, itemSubClassID] }; no subclass = any.
--- Class 7 = Trade Goods, class 3 = Gems. Use "/far item <link>" to check
--- how an item is classified on your client.
+-- Kinds of item
+-- match = list of { itemClassID [, itemSubClassID] }; no subclass = any. These only
+-- name a material in chat. Use "/far item <link>" to check how an item is classified.
 ------------------------------------------------------------------------
 
 local MATERIAL_CATEGORIES = {
@@ -47,7 +48,6 @@ local MATERIAL_CATEGORIES = {
     { key = "gems",        label = "Gems & Jewelcrafting", match = { { 3 }, { 7, 4 } } },
     { key = "other",       label = "Other trade goods",    match = { { 7, 0 }, { 7, 11 }, { 7, 13 } } },
 }
-ns.MATERIAL_CATEGORIES = MATERIAL_CATEGORIES
 
 local MATERIAL_LOOKUP, MATERIAL_LABEL = {}, {}
 for _, cat in ipairs(MATERIAL_CATEGORIES) do
@@ -61,13 +61,23 @@ end
 
 local GetInstant = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
 
-local function MaterialCategory(link)
-    if not (GetInstant and link) then return nil end
-    local _, _, _, _, _, classID, subClassID = GetInstant(link)
+local CLASS_CONTAINER, CLASS_WEAPON, CLASS_GEM, CLASS_ARMOR, CLASS_TRADE_GOODS, CLASS_QUIVER = 1, 2, 3, 4, 7, 11
+
+-- "gear", "bag", "material" or "other"; nil when the client can't tell.
+-- For materials the second result names it ("Cloth").
+local function ItemKind(item)
+    if not (GetInstant and item) then return nil end
+    local id, _, _, _, _, classID, subClassID = GetInstant(item)
     if not classID then return nil end
-    local byClass = MATERIAL_LOOKUP[classID]
-    if not byClass then return nil end
-    return byClass[subClassID] or byClass.any
+    if classID == CLASS_WEAPON or classID == CLASS_ARMOR then return "gear" end
+    if classID == CLASS_CONTAINER or classID == CLASS_QUIVER then return "bag" end
+    if classID == CLASS_TRADE_GOODS or classID == CLASS_GEM then
+        local byClass = MATERIAL_LOOKUP[classID]
+        local key = byClass[subClassID] or byClass.any
+        return "material", key and MATERIAL_LABEL[key] or "Trade goods"
+    end
+    if ns.IsAnyReagent(id) then return "material", "Reagent" end
+    return "other"
 end
 
 ------------------------------------------------------------------------
@@ -86,13 +96,15 @@ local DEFAULTS = {
     verbose = true,
     dryRun = false,           -- print what would happen, don't roll
 
-    matEnabled = false,       -- handle profession materials separately
-    matAction = "need",       -- need | greed | pass | ignore
-    matUseCats = true,        -- match materials by item type (matCats below)
-    matCats = {},             -- category key -> true/false (filled below: all on)
-    matProfs = {},            -- profession skill line ID -> true: its reagents count as materials
+    rollDelay = 10,           -- seconds to wait before rolling, so you can roll first (0 = at once)
+    bagAction = "ignore",     -- need | greed | pass | ignore
+    nonGearAction = "ignore", -- recipes, mounts, quest items...: need | greed | pass | ignore
+
+    matAction = "other",      -- other (= same as otherAction) | need | greed | pass | ignore
+    matWhich = "mine",        -- mine (this character's professions) | pick (matProfs) | all
+    matProfs = {},            -- for "pick": profession skill line ID -> true
 }
-for _, cat in ipairs(MATERIAL_CATEGORIES) do DEFAULTS.matCats[cat.key] = true end
+local MAX_DELAY = 30
 
 local function DeepCopy(v)
     if type(v) ~= "table" then return v end
@@ -120,6 +132,8 @@ end
 local root, charKey
 local db   -- the active settings table (account's or this character's)
 
+local OLD_MATERIAL_KEYS = { "matEnabled", "matUseCats", "matCats" }   -- see MigrateMaterials
+
 local function Migrate(saved)
     if saved.version == 2 then return saved end
     -- Version 1 stored settings flat in the root. Move them into "account".
@@ -127,8 +141,28 @@ local function Migrate(saved)
     for k in pairs(DEFAULTS) do
         if saved[k] ~= nil then account[k] = saved[k]; saved[k] = nil end
     end
+    for _, k in ipairs(OLD_MATERIAL_KEYS) do account[k] = saved[k]; saved[k] = nil end
     saved.account, saved.chars, saved.useChar, saved.version = account, {}, {}, 2
     return saved
+end
+
+-- Up to v1.3 materials had an on/off switch, item type ticks (matCats) and profession ticks.
+local function MigrateMaterials(t)
+    if type(t) ~= "table" or t.matEnabled == nil then return end
+    if not t.matWhich then
+        local allTypes = t.matUseCats ~= false
+        for _, on in pairs(type(t.matCats) == "table" and t.matCats or {}) do
+            if not on then allTypes = false end
+        end
+        local anyProf = false
+        for _, on in pairs(type(t.matProfs) == "table" and t.matProfs or {}) do anyProf = anyProf or on end
+        if not t.matEnabled then
+            t.matAction, t.matWhich = "other", "mine"
+        else
+            t.matWhich = (allTypes and "all") or (anyProf and "pick") or "mine"
+        end
+    end
+    for _, k in ipairs(OLD_MATERIAL_KEYS) do t[k] = nil end
 end
 
 local function Nonblank(s) if type(s) == "string" and s ~= "" then return s end end
@@ -266,6 +300,14 @@ local function StaticSet(prof)
     return set
 end
 function ns.IsStaticReagent(prof, itemID) return StaticSet(prof)[itemID] == true end
+-- A reagent of any profession we know, from the built-in lists or one you opened.
+function ns.IsAnyReagent(itemID)
+    for prof in pairs(ns.ProfessionNames or {}) do
+        local l = root and root.learned and root.learned[prof]
+        if ns.IsStaticReagent(prof, itemID) or (l and l[itemID]) then return true end
+    end
+    return false
+end
 function ns.StaticCount(prof)
     local n = 0
     for _ in pairs(StaticSet(prof)) do n = n + 1 end
@@ -302,23 +344,33 @@ local function MigrateProfessions()
     end
 end
 
--- Name of the first ticked profession whose reagent list holds this item.
--- Gear is skipped on purpose: weapons and armor are judged by Forever Leveling BiS.
-local function ProfessionReagentOf(link)
-    local id = tonumber(link:match("item:(%d+)"))
-    if not (id and db.matProfs) then return nil end
-    if GetInstant then
-        local classID = select(6, GetInstant(link))
-        if classID == 2 or classID == 4 then return nil end
-    end
-    for prof, on in pairs(db.matProfs) do
+-- Professions whose reagents count as "your" materials: skill line ID -> true.
+function ns.ActiveProfessions()
+    if db.matWhich == "pick" then return db.matProfs end
+    if db.matWhich == "all" then return ns.ProfessionNames or {} end
+    return ns.GetMyProfessions()   -- read live, so a newly learned profession counts at once
+end
+
+-- Name of the first active profession whose reagent list holds this item.
+local function ProfessionReagentOf(item)
+    local id = tonumber(item) or tonumber(item:match("item:(%d+)"))
+    if not id then return nil end
+    for prof, on in pairs(ns.ActiveProfessions()) do
         if on then
             local l = root and root.learned and root.learned[prof]
             if ns.IsStaticReagent(prof, id) or (l and l[id]) then
-                return ns.ProfName and ns.ProfName(prof) or tostring(prof)
+                return ns.ProfName(prof)
             end
         end
     end
+end
+
+-- Why a crafting material gets the materials action, or nil if it follows "other".
+local function ChosenMaterial(item, label)
+    if db.matAction == "other" then return nil end
+    if db.matWhich == "all" then return label end
+    local prof = ProfessionReagentOf(item)
+    return prof and (prof .. " reagent")
 end
 
 -- Turn a wanted action into a roll type the item actually allows.
@@ -339,7 +391,7 @@ end
 -- Rolling
 ------------------------------------------------------------------------
 
-local pending = {}   -- rollID -> { link, name, deadline, canNeed, canGreed, canDE }
+local pending = {}   -- rollID -> { link, name, rollAt, deadline, announced, canNeed, canGreed, canDE }
 local ours = {}      -- rollID -> rollType we sent (so we only auto-confirm our own rolls)
 
 local function Finish(rollID, p, rollType, why)
@@ -357,62 +409,63 @@ local function Finish(rollID, p, rollType, why)
     RollOnLoot(rollID, rollType)
 end
 
--- Returns true when the roll has been handled (or can no longer be).
-local function Process(rollID, p)
-    if not p.link then
-        p.link = GetLootRollItemLink(rollID)   -- can be nil for a moment after the roll starts
+-- What to do with a roll: decided, rollType (nil = leave it to the player), why.
+-- decided is false while item data is still loading.
+local function Decide(p, expired)
+    local function act(action, why)
+        return true, Resolve(action, p.canNeed, p.canGreed, p.canDE), why
     end
-    local expired = GetTime() >= p.deadline
-
     if not p.link then
-        if expired then
-            Finish(rollID, p, Resolve(db.unknownAction, p.canNeed, p.canGreed, p.canDE), "item never loaded")
-            return true
-        end
+        if expired then return act(db.unknownAction, "item never loaded") end
         return false
     end
 
-    -- 1. Profession materials (needs no Forever Leveling BiS data)
-    if db.matEnabled then
-        local why
-        local cat = db.matUseCats and MaterialCategory(p.link)
-        if cat and db.matCats[cat] then
-            why = MATERIAL_LABEL[cat]
-        else
-            local prof = ProfessionReagentOf(p.link)
-            if prof then why = prof .. " reagent" end
-        end
-        if why then
-            Finish(rollID, p, Resolve(db.matAction, p.canNeed, p.canGreed, p.canDE),
-                "profession material: " .. why)
-            return true
-        end
+    -- 1/2. Not gear: needs no Forever Leveling BiS data (it only scores gear)
+    local kind, label = ItemKind(p.link)
+    if kind == "bag" then return act(db.bagAction, "bag") end
+    if kind == "other" then return act(db.nonGearAction, "not gear") end
+    if kind == "material" then
+        local why = ChosenMaterial(p.link, label)
+        if why then return act(db.matAction, "profession material: " .. why) end
+        return act(db.otherAction, "crafting material")
     end
 
-    -- 2/3. Gear upgrades via Forever Leveling BiS
+    -- 3/4. Gear, via Forever Leveling BiS
     local FLB = GetFLB()
-    if not FLB then
-        Finish(rollID, p, nil, "Forever Leveling BiS not available")
-        return true
-    end
-
+    if not FLB then return true, nil, "Forever Leveling BiS not available" end
     local gain, loading = FLB.GetGain(p.link)
     if loading then
-        if not expired then return false end
-        Finish(rollID, p, Resolve(db.unknownAction, p.canNeed, p.canGreed, p.canDE), "item data never loaded")
-        return true
+        if expired then return act(db.unknownAction, "item data never loaded") end
+        return false
     end
+    if gain == nil then return act(db.otherAction, "not usable for your spec") end
+    if gain > 0 and gain >= ns.GetThreshold() then
+        return act(db.upgradeAction, string.format("upgrade, +%.2f", gain))
+    end
+    return act(db.otherAction, string.format("not an upgrade, %+.2f", gain))
+end
 
-    if gain and gain > 0 and gain >= ns.GetThreshold() then
-        Finish(rollID, p, Resolve(db.upgradeAction, p.canNeed, p.canGreed, p.canDE),
-            string.format("upgrade, +%.2f", gain))
-    elseif gain == nil then
-        Finish(rollID, p, Resolve(db.otherAction, p.canNeed, p.canGreed, p.canDE), "not usable for your spec")
-    else
-        Finish(rollID, p, Resolve(db.otherAction, p.canNeed, p.canGreed, p.canDE),
-            string.format("not an upgrade, %+.2f", gain))
+local function Process(rollID, p)
+    if not db.enabled then pending[rollID] = nil return end   -- turned off during the delay
+    local now = GetTime()
+    if p.announced and now < p.rollAt then return end
+    p.link = p.link or GetLootRollItemLink(rollID)   -- can be nil for a moment after the roll starts
+
+    local decided, rollType, why = Decide(p, now >= p.deadline)
+    if not decided then return end
+    if rollType and now < p.rollAt and not db.dryRun then
+        p.announced = true   -- decided again when the delay ends, in case gear or settings changed
+        Say(string.format("%s on %s in %ds (%s). Roll yourself to override.",
+            ROLL_NAME[rollType], Describe(p), math.ceil(p.rollAt - now), why))
+        return
     end
-    return true
+    Finish(rollID, p, rollType, why)
+end
+
+-- You (or another addon) rolled: the choice is made, so drop ours. Our own rolls have
+-- already left pending by the time this runs.
+if hooksecurefunc and RollOnLoot then
+    hooksecurefunc("RollOnLoot", function(rollID) pending[rollID] = nil end)
 end
 
 local function ProcessAll()
@@ -428,27 +481,32 @@ end
 local function OnStartLootRoll(rollID, rollTime)
     if not (db and db.enabled) then return end
 
-    if not GetFLB() and not db.matEnabled then
-        if not warnedNoAPI then
-            warnedNoAPI = true
-            Print("Forever Leveling BiS (API v2+) not found, so I'm leaving rolls to you.")
-        end
-        return
-    end
-
     local _, name, _, quality, _, canNeed, canGreed, canDE = GetLootRollItemInfo(rollID)
     quality = quality or 0
     if quality < db.minQuality or quality > db.maxQuality then return end
+
+    local link = GetLootRollItemLink(rollID)
+    local kind = ItemKind(link)
+    if not GetFLB() and (kind == "gear" or kind == nil) then
+        if not warnedNoAPI then
+            warnedNoAPI = true
+            Print("Forever Leveling BiS (API v2+) not found, so I'm leaving gear rolls to you.")
+        end
+        return
+    end
 
     -- rollTime is in milliseconds on classic clients; guard against seconds.
     local seconds = (rollTime or 60000)
     if seconds > 1000 then seconds = seconds / 1000 end
 
+    local now = GetTime()
+    local deadline = now + math.max(seconds - 5, 1)   -- decide with a safety margin
     local p = {
-        link = GetLootRollItemLink(rollID),
+        link = link,
         name = name,
         canNeed = canNeed, canGreed = canGreed, canDE = canDE,
-        deadline = GetTime() + math.max(seconds - 5, 1), -- decide with a safety margin
+        deadline = deadline,
+        rollAt = math.min(now + db.rollDelay, deadline),
     }
     pending[rollID] = p
     Process(rollID, p)
@@ -473,6 +531,8 @@ FAR:SetScript("OnEvent", function(_, event, ...)
         if (...) ~= ADDON_NAME then return end
         ForeverAutoRollDB = ForeverAutoRollDB or {}
         root = Migrate(ForeverAutoRollDB)
+        MigrateMaterials(root.account)
+        for _, c in pairs(root.chars or {}) do MigrateMaterials(c) end
         FillDefaults(root.account)
         MigrateProfessions()
         SelectProfile()
@@ -538,8 +598,8 @@ local function Status()
     Print(string.format("quality %s to %s | upgrade at gain >= %s | confirm bind: %s | verbose: %s | dry run: %s",
         QUALITY_NAME[db.minQuality] or db.minQuality, QUALITY_NAME[db.maxQuality] or db.maxQuality,
         ns.GetThreshold(), tostring(db.confirmBind), tostring(db.verbose), tostring(db.dryRun)))
-    Print(string.format("profession materials: %s%s", db.matEnabled and ("ON, " .. db.matAction) or "off",
-        db.matEnabled and " (categories in the settings panel)" or ""))
+    Print(string.format("delay: %ds | bags: %s | other non-gear: %s | materials: %s (%s)", db.rollDelay,
+        db.bagAction, db.nonGearAction, db.matAction == "other" and "same as other" or db.matAction, db.matWhich))
     if not GetFLB() then Print("|cffff8800Forever Leveling BiS API v2+ not detected.|r") end
 end
 
@@ -551,8 +611,11 @@ local function Help()
     print("  /far upgrade need|greed        what to do with upgrades")
     print("  /far other greed|disenchant|pass|ignore   what to do with non-upgrades")
     print("  /far unknown greed|pass|ignore  if item data won't load in time")
-    print("  /far materials on|off|need|greed|pass|ignore   profession materials")
-    print("  /far materials mine            tick the professions this character has")
+    print("  /far delay <0-30>              seconds to wait before rolling, so you can roll first")
+    print("  /far bags need|greed|pass|ignore       bags and quivers")
+    print("  /far nongear need|greed|pass|ignore    recipes, mounts and other non-gear")
+    print("  /far materials need|greed|pass|ignore|other   crafting materials (other = same as non-upgrades)")
+    print("  /far materials mine|pick|all   which ones: your professions, ones you tick, or all")
     print("  /far professions               reagent counts per profession")
     print("  /far scan                      read the open profession window (reports what it found)")
     print("  /far item <link or ID>         show how an item is classified and its BiS gain")
@@ -585,20 +648,21 @@ local function ItemCommand(msg)
         Print("item " .. id .. ": the game has no data for it (wrong ID?).")
         return
     end
-    local cat = MaterialCategory(target)
+    local kind, matLabel = ItemKind(target)
     local label = link or ("item " .. id)
     Print(string.format("%s: %s (%s) / %s (%s)", label, tostring(itemType), tostring(classID), tostring(subType), tostring(subClassID)))
-    Print("item type match: " .. (cat and MATERIAL_LABEL[cat] or "none"))
+    Print("handled as: " .. ((kind == "gear" and "gear (judged by BiS)") or (kind == "bag" and "bag")
+        or (kind == "material" and "crafting material (" .. matLabel .. ")") or "other non-gear"))
+    local active = ns.ActiveProfessions()
     local mine = {}
     for prof in pairs(ns.ProfessionNames or {}) do
         local l = root and root.learned and root.learned[prof]
         if ns.IsStaticReagent(prof, id) or (l and l[id]) then
-            mine[#mine + 1] = ns.ProfName(prof) .. ((db.matProfs and db.matProfs[prof]) and " (ticked)" or "")
+            mine[#mine + 1] = ns.ProfName(prof) .. (active[prof] and " (counts as yours)" or "")
         end
     end
     table.sort(mine)
-    Print("reagent of: " .. (#mine > 0 and table.concat(mine, ", ") or "no tracked profession")
-        .. ((classID == 2 or classID == 4) and "  [gear: judged by BiS, not as a material]" or ""))
+    Print("reagent of: " .. (#mine > 0 and table.concat(mine, ", ") or "no tracked profession"))
     local FLB = GetFLB()
     if not FLB then
         Print("Forever Leveling BiS gain: API not detected.")
@@ -634,12 +698,13 @@ end
 
 local function ProfessionsCommand()
     local mine = ns.GetMyProfessions and ns.GetMyProfessions() or {}
+    local active = ns.ActiveProfessions()
     for _, id in ipairs(ns.ProfessionOrder or {}) do
         local extra = 0
         local l = root and root.learned and root.learned[id]
         if l then for _ in pairs(l) do extra = extra + 1 end end
         Print(string.format("%s: %d reagents (%d learned from your windows)%s%s", ns.ProfName(id), ns.ReagentCount(id), extra,
-            mine[id] and " [yours]" or "", (db.matProfs and db.matProfs[id]) and " [counted as materials]" or ""))
+            mine[id] and " [yours]" or "", (db.matAction ~= "other" and active[id]) and " [counted as materials]" or ""))
     end
 end
 
@@ -674,16 +739,26 @@ local function HandleSlash(msg)
     elseif cmd == "unknown" then
         pick("unknownAction", { greed = true, pass = true, ignore = true })
     elseif cmd == "materials" or cmd == "mats" then
-        local v = OnOff(a)
-        if v ~= nil then
-            db.matEnabled = v; Print("profession materials handling = " .. (v and "on" or "off"))
-        elseif a == "need" or a == "greed" or a == "pass" or a == "ignore" then
-            db.matAction = a; Print("materials action = " .. a)
-        elseif a == "mine" then
-            local names = ns.TickMyProfessions and ns.TickMyProfessions() or {}
-            Print(#names > 0 and ("ticked your professions: " .. table.concat(names, ", ")) or "no professions found on this character.")
+        if a == "mine" or a == "pick" or a == "all" then
+            ns.SetMatWhich(a); Print("which materials = " .. a)
+        elseif OnOff(a) == true then
+            if db.matAction == "other" then db.matAction = "need" end
+            Print("materials action = " .. db.matAction)
+        elseif OnOff(a) == false then
+            db.matAction = "other"; Print("materials now follow the non-upgrades setting")
         else
-            Print("Usage: /far materials on|off|need|greed|pass|ignore|mine  (item types are in the settings panel)")
+            pick("matAction", { need = true, greed = true, pass = true, ignore = true, other = true })
+        end
+    elseif cmd == "bags" then
+        pick("bagAction", { need = true, greed = true, pass = true, ignore = true })
+    elseif cmd == "nongear" then
+        pick("nonGearAction", { need = true, greed = true, pass = true, ignore = true })
+    elseif cmd == "delay" then
+        local n = tonumber(a)
+        if n and n >= 0 and n <= MAX_DELAY then
+            db.rollDelay = n; Print("waiting " .. n .. "s before rolling")
+        else
+            Print("Usage: /far delay <0-" .. MAX_DELAY .. ">  (seconds; 0 rolls at once)")
         end
     elseif cmd == "scan" or cmd == "learn" then
         ns.ScanOpenWindows()
@@ -723,15 +798,10 @@ SlashCmdList["FOREVERAUTOROLL"] = function(msg)
     if not ok then Print("|cffff4444error:|r " .. tostring(err) .. "  (please report this)") end
 end
 
--- Used by the settings panel and /far materials mine.
-function ns.TickMyProfessions()
-    local names = {}
-    if not db then return names end
-    db.matProfs = db.matProfs or {}
-    for id in pairs(ns.GetMyProfessions and ns.GetMyProfessions() or {}) do
-        db.matProfs[id] = true
-        names[#names + 1] = ns.ProfName(id)
+-- Which materials count as yours. "pick" starts from this character's professions.
+function ns.SetMatWhich(which)
+    db.matWhich = which
+    if which == "pick" and next(db.matProfs) == nil then
+        for id in pairs(ns.GetMyProfessions()) do db.matProfs[id] = true end
     end
-    table.sort(names)
-    return names
 end
