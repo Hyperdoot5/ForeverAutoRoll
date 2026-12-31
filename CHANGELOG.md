@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.5.0-beta2
+- Beta testing notice: this build has the same off-spec upgrade behavior as beta1. No gameplay code has changed.
+- All 96 offline Lua 5.1 tests passed. Live WoW: Forever testing remains outstanding: settings-page layout,
+  `/far item <link>` gains versus the Forever Leveling BiS tooltip, and group-loot handling (manual decision
+  by default with the off-spec name shown in chat). Please use dry run first and report issues.
+- This is a beta, not a stable release.
+
+## 1.5.0-beta1
+- New: upgrades for the off specs you set up in Forever Leveling BiS have their own setting,
+  *Off-spec upgrades* (or `/far offspec`), and are left to you by default. Before, they were
+  rolled on as gear that's no upgrade. Main-spec upgrades still come first.
+
 ## 1.4.0
 - New: *Wait before rolling* (default 10 seconds, 0 to 30). Chat says what's coming, and if
   you roll yourself first the addon leaves that item alone.

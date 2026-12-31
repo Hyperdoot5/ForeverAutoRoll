@@ -99,6 +99,7 @@ local DEFAULTS = {
     verbose = true,
     dryRun = false,           -- print what would happen, don't roll
 
+    offSpecAction = "ignore", -- upgrades for an off spec set up in FLB: need | greed | pass | ignore
     laterAction = "ignore",   -- upgrades you can't wear yet: need | greed | pass | ignore
     itemRules = {},           -- item ID -> need | greed | pass | ignore; beats every other rule
     rollDelay = 10,           -- seconds to wait before rolling, so you can roll first (0 = at once)
@@ -445,6 +446,35 @@ local function Finish(rollID, p, rollType, why)
     RollOnLoot(rollID, rollType)
 end
 
+-- The player's off specs in Forever Leveling BiS (API v4+): { { line = 2, name = "Protection" }, ... }.
+-- Line numbers change with its settings and talent swaps, so ask again each time.
+local function OffSpecs(FLB)
+    local out = {}
+    if not (FLB.GetSpecLines and (FLB.version or 1) >= 4) then return out end
+    for line, s in ipairs(FLB.GetSpecLines() or {}) do
+        if line > 1 then
+            local name = (s.label or s.spec or "off spec"):gsub("|T.-|t%s*", ""):gsub("|A.-|a%s*", "")
+            out[#out + 1] = { line = line, name = name }
+        end
+    end
+    return out
+end
+
+-- The off spec an item is the biggest upgrade for: its name and gain, or nil, nil and
+-- whether one of them is still loading.
+local function OffSpecUpgrade(FLB, link)
+    local name, best, anyLoading
+    for _, s in ipairs(OffSpecs(FLB)) do
+        local gain, loading = FLB.GetGain(link, s.line)
+        if loading then
+            anyLoading = true
+        elseif gain and gain > 0 and gain >= ns.GetThreshold() and gain > (best or 0) then
+            name, best = s.name, gain
+        end
+    end
+    return name, best, not name and anyLoading
+end
+
 -- What to do with a roll: decided, rollType (nil = leave it to the player), why.
 -- decided is false while item data is still loading.
 local function Decide(p, expired)
@@ -477,6 +507,14 @@ local function Decide(p, expired)
         if expired then return act(db.unknownAction, "item data never loaded") end
         return false
     end
+    if gain and gain > 0 and gain >= ns.GetThreshold() then
+        return act(db.upgradeAction, string.format("upgrade, +%.2f", gain))
+    end
+    local offSpec, offGain, offLoading = OffSpecUpgrade(FLB, p.link)
+    if offLoading and not expired then return false end
+    if offSpec then
+        return act(db.offSpecAction, string.format("off-spec upgrade: %s, +%.2f", offSpec, offGain))
+    end
     if gain == nil then
         -- Not wearable now. FLB can tell (since API v4) if it's an upgrade at a higher level.
         if (FLB.version or 1) >= 4 then
@@ -487,9 +525,6 @@ local function Decide(p, expired)
             end
         end
         return act(db.otherAction, "not usable for your spec")
-    end
-    if gain > 0 and gain >= ns.GetThreshold() then
-        return act(db.upgradeAction, string.format("upgrade, +%.2f", gain))
     end
     return act(db.otherAction, string.format("not an upgrade, %+.2f", gain))
 end
@@ -696,8 +731,8 @@ end
 
 local function Status()
     Print(string.format("%s | settings: %s", db.enabled and "|cff00ff00ON|r" or "|cffff0000OFF|r", ns.GetProfileLabel()))
-    Print(string.format("upgrade: %s | later upgrade: %s | other: %s | unknown: %s",
-        db.upgradeAction, db.laterAction, db.otherAction, db.unknownAction))
+    Print(string.format("upgrade: %s | off-spec upgrade: %s | later upgrade: %s | other: %s | unknown: %s",
+        db.upgradeAction, db.offSpecAction, db.laterAction, db.otherAction, db.unknownAction))
     Print(string.format("quality %s to %s | upgrade at gain >= %s | confirm bind: %s | verbose: %s | dry run: %s",
         QUALITY_NAME[db.minQuality] or db.minQuality, QUALITY_NAME[db.maxQuality] or db.maxQuality,
         ns.GetThreshold(), tostring(db.confirmBind), tostring(db.verbose), tostring(db.dryRun)))
@@ -713,6 +748,7 @@ local function Help()
     print("  /far profile character|account  use per-character or account-wide settings")
     print("  /far upgrade need|greed        what to do with upgrades")
     print("  /far other greed|disenchant|pass|ignore   what to do with non-upgrades")
+    print("  /far offspec need|greed|pass|ignore       upgrades for your off specs in Forever Leveling BiS")
     print("  /far later need|greed|pass|ignore         upgrades you can't wear until a higher level")
     print("  /far always need|greed|pass|ignore <link or ID>   always do this for one item")
     print("  /far never <link or ID>        always pass on an item")
@@ -782,6 +818,11 @@ local function ItemCommand(msg)
         if not ok then Print("Forever Leveling BiS error: " .. tostring(gain))
         elseif loading then Print("Forever Leveling BiS gain: still loading, try again.")
         else Print("Forever Leveling BiS gain: " .. (gain ~= nil and string.format("%+.2f", gain) or "none (not usable)")) end
+        for _, s in ipairs(OffSpecs(FLB)) do
+            local offGain, offLoading = FLB.GetGain(link or id, s.line)
+            Print("off spec " .. s.name .. " gain: " .. (offLoading and "still loading, try again."
+                or offGain and string.format("%+.2f", offGain) or "none (not usable)"))
+        end
     end
 end
 
@@ -888,6 +929,8 @@ local function HandleSlash(msg)
         pick("bagAction", { need = true, greed = true, pass = true, ignore = true })
     elseif cmd == "nongear" then
         pick("nonGearAction", { need = true, greed = true, pass = true, ignore = true })
+    elseif cmd == "offspec" then
+        pick("offSpecAction", { need = true, greed = true, pass = true, ignore = true })
     elseif cmd == "later" then
         pick("laterAction", { need = true, greed = true, pass = true, ignore = true })
     elseif cmd == "always" or cmd == "never" or cmd == "forget" then

@@ -8,7 +8,7 @@ Files: `ForeverAutoRoll.toc` (load order: MaterialsData, ForeverAutoRoll, Profes
 ## Addon-specific facts (verified, don't re-guess)
 - Legacy trade-skill functions (GetNumTradeSkills etc.) do not exist; use `C_TradeSkillUI` (GetAllRecipeIDs, GetRecipeInfo, GetRecipeSchematic, GetBaseProfessionInfo; events TRADE_SKILL_SHOW / TRADE_SKILL_LIST_UPDATE).
 - Roll types: Pass 0, Need 1, Greed 2, Disenchant 3, Transmog 4. Confirm popup is `StaticPopupDialogs["CONFIRM_LOOT_ROLL"]`. `GetLootRollItemInfo` returns 13 values (canTransmog 13th). EllesmereUI notes Disenchant/Transmog rolls have no button on Forever.
-- FLB API (`ForeverLevelingBiS_API`, v7): `GetGain(link)` returns gain, loading. `UPGRADE_GAIN = 0.05` is the upgrade line. gain 0 = already worn, nil = unusable. `GetGain` takes a link or a numeric item ID (not an `"item:123"` string).
+- FLB API (`ForeverLevelingBiS_API`, v7): `GetGain(link)` returns gain, loading. `UPGRADE_GAIN = 0.05` is the upgrade line. gain 0 = already worn, nil = unusable. `GetGain` takes a link or a numeric item ID (not an `"item:123"` string). Off specs: `GetSpecLines()` (v4+), lines 2 and up, then `GetGain(link, line)`; line numbers change, so ask each time.
 - Skill line IDs: Alchemy 171, Blacksmithing 164, Enchanting 333, Engineering 202, Leatherworking 165, Tailoring 197, Cooking 185, First Aid 129, Mining 186, Poisons 40. Settings (`matProfs`, `learned`) are keyed by these IDs, not names.
 - Settings are account-wide or per character (`root.account`, `root.chars`, `root.useChar`).
 - EllesmereUIQoL (installed) can replace Blizzard's loot-roll frames and the `CONFIRM_LOOT_ROLL` popup with its own; then `StaticPopup_Hide("CONFIRM_LOOT_ROLL")` does nothing, and its own BoP popup may still appear after we confirm.

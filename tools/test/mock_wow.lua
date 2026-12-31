@@ -128,6 +128,8 @@ function M.Reset()
     M.items = {}            -- itemID -> { classID, subClassID, type, subType }
     M.gains = {}            -- itemID -> { gain, loading }
     M.laterGains = {}       -- itemID -> { gain, loading } for GetGain with opts.later
+    M.specLines = { { spec = "fury", label = "Fury" } }   -- line 1 is the main spec
+    M.lineGains = {}        -- line number -> itemID -> { gain, loading }, for the off specs
     M.requested = {}        -- item IDs asked of the server
     M.gainCalls = {}        -- args GetGain was called with
     M.openedCategory = nil
@@ -224,10 +226,16 @@ function M.Reset()
             local id = ItemID(link)
             -- FLB's own rule (API.lua ItemArgs): strings must contain item:<id>, else numbers.
             if type(link) ~= "string" and type(link) ~= "number" then return nil end
-            local g = id and ((opts and opts.later) and M.laterGains or M.gains)[id]
+            local g
+            if line and line ~= 1 then
+                g = id and M.specLines[line] and M.lineGains[line] and M.lineGains[line][id]
+            else
+                g = id and ((opts and opts.later) and M.laterGains or M.gains)[id]
+            end
             if not g then return nil end
             return g.gain, g.loading
         end,
+        GetSpecLines = function() return M.specLines end,
         OnChanged = function(fn) M.flbOnChanged = fn end,
     }
 

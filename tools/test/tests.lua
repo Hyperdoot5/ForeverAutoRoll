@@ -229,6 +229,74 @@ test("an old FLB without the later option is never asked for it", function()
     roll(1, 1000); eq(lastRoll()[2], GREED)
 end)
 
+out("Off-spec upgrades")
+local function offSpecs()
+    stock()
+    M.specLines[2] = { spec = "protection", label = "|TInterface\\Icons\\X:14|t |cffc79c6eProtection|r" }
+    M.specLines[3] = { spec = "arms", label = "Arms" }
+    M.lineGains = { [2] = {}, [3] = {} }
+end
+test("an off-spec upgrade is left to you by default, and chat names the spec", function()
+    boot(offSpecs); M.gains[1000] = { gain = -0.2 }; M.lineGains[2][1000] = { gain = 0.3 }
+    roll(1, 1000)
+    eq(#M.rolled, 0)
+    contains(M.ChatText(), "off-spec upgrade: |cffc79c6eProtection|r, +0.30")
+end)
+test("off-spec upgrades follow their own setting, also for gear the main spec can't use", function()
+    boot(offSpecs); M.Slash("offspec need")
+    M.gains[1000] = { gain = 0 }; M.lineGains[3][1000] = { gain = 0.2 }
+    roll(1, 1000); eq(lastRoll()[2], NEED)
+    M.lineGains[2][1001] = { gain = 0.2 }
+    roll(2, 1001); eq(lastRoll()[2], NEED)
+end)
+test("the off spec that gains most is the one named", function()
+    boot(offSpecs); M.gains[1000] = { gain = 0 }
+    M.lineGains[2][1000] = { gain = 0.1 }; M.lineGains[3][1000] = { gain = 0.6 }
+    roll(1, 1000); contains(M.ChatText(), "off-spec upgrade: Arms, +0.60")
+end)
+test("a main-spec upgrade comes before the off specs, and they before a higher level", function()
+    boot(offSpecs); M.Slash("offspec pass"); M.Slash("later need")
+    M.gains[1000] = { gain = 0.1 }; M.lineGains[2][1000] = { gain = 0.9 }
+    roll(1, 1000); eq(lastRoll()[2], NEED)
+    M.laterGains[1001] = { gain = 0.4 }; M.lineGains[2][1001] = { gain = 0.3 }
+    roll(2, 1001); eq(lastRoll()[2], PASS)
+end)
+test("your item list beats the off-spec setting", function()
+    boot(offSpecs); M.Slash("offspec need"); M.Slash("never 1000")
+    M.lineGains[2][1000] = { gain = 0.9 }
+    roll(1, 1000); eq(lastRoll()[2], PASS)
+end)
+test("an off-spec gain under the upgrade line, or no off spec at all, follows non-upgrades", function()
+    boot(offSpecs); M.Slash("offspec need"); M.gains[1000] = { gain = -0.2 }
+    M.lineGains[2][1000] = { gain = 0.01 }
+    roll(1, 1000); eq(lastRoll()[2], GREED)
+    M.specLines = { M.specLines[1] }; M.lineGains[2][1000] = { gain = 0.9 }
+    roll(2, 1000); eq(lastRoll()[2], GREED)
+end)
+test("off-spec gain still loading: waits for it, but not past the deadline", function()
+    boot(offSpecs); M.Slash("offspec need"); M.gains[1000] = { gain = 0 }; M.gains[1001] = { gain = 0 }
+    M.lineGains[2][1000] = { loading = true }
+    roll(1, 1000); eq(#M.rolled, 0)
+    M.lineGains[2][1000] = { gain = 0.4 }; M.Advance(0.5)
+    eq(lastRoll()[2], NEED)
+    M.lineGains[2][1001] = { loading = true }
+    roll(2, 1001); M.Advance(120); eq(lastRoll()[1], 2); eq(lastRoll()[2], GREED)
+end)
+test("an FLB without spec lines still works", function()
+    boot(offSpecs); ForeverLevelingBiS_API.version = 3; ForeverLevelingBiS_API.GetSpecLines = nil
+    M.gains[1000] = { gain = -0.2 }; M.lineGains[2][1000] = { gain = 0.4 }
+    roll(1, 1000); eq(lastRoll()[2], GREED); noErrors()
+end)
+test("/far offspec, status, /far item and the settings menu know about it", function()
+    boot(offSpecs); M.lineGains[2][1000] = { gain = 0.3 }
+    eq(Mock.ns.GetDB().offSpecAction, "ignore")
+    M.Slash("offspec greed"); eq(Mock.ns.GetDB().offSpecAction, "greed")
+    M.Slash("offspec banana"); eq(Mock.ns.GetDB().offSpecAction, "greed")
+    M.Slash("status"); contains(M.ChatText(), "off-spec upgrade: greed")
+    M.Slash("item 1000"); contains(M.ChatText(), "Protection|r gain: +0.30")
+    Mock.ns.RefreshOptions(); eq(_G.ForeverAutoRollDD_offspec._text, "Greed")
+end)
+
 out("Always / never list")
 test("a listed item beats every other rule", function()
     boot(stock); M.gains[1000] = { gain = 0.5 }
